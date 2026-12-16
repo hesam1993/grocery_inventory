@@ -1,11 +1,38 @@
 'use server'
 import { createClient } from '@/src/lib/supabase/server'
-import { registerSchema } from './schemas'
+import { loginSchema, registerSchema } from './schemas'
 import { redirect } from 'next/navigation'
 
 export type AuthState = {
     status: 'idle' | 'success' | 'error'
     message: string
+}
+
+export async function login(
+    _previousState: AuthState,
+    formData: FormData,
+): Promise<AuthState> {
+    const credentials = loginSchema.safeParse({
+        email: formData.get('email'),
+        password: formData.get('password'),
+    })
+    const invalidCredentials: AuthState = {
+        status: 'error',
+        message: 'Unable to sign in. Check your email and password and try again.',
+    }
+
+    if (!credentials.success) {
+        return invalidCredentials
+    }
+
+    const supabase = await createClient()
+    const { error } = await supabase.auth.signInWithPassword(credentials.data)
+
+    if (error) {
+        return invalidCredentials
+    }
+
+    redirect('/')
 }
 
 export async function register(

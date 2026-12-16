@@ -5,6 +5,7 @@ import { createClient } from '@/src/lib/supabase/server'
 export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get('token_hash')
   const type = request.nextUrl.searchParams.get('type')
+  let destination = '/auth/confirm/error'
 
   if (tokenHash && type === 'email') {
     const supabase = await createClient()
@@ -15,19 +16,14 @@ export async function GET(request: NextRequest) {
     })
 
     if (!error) {
-      return NextResponse.redirect(new URL('/', request.url), {
-        headers: {
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
-        },
-      })
+      destination = '/'
     }
   }
 
-  return new Response('Invalid or expired confirmation link.', {
-    status: 400,
+  return NextResponse.redirect(new URL(destination, request.url), {
     headers: {
       'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
     },
   })
 }

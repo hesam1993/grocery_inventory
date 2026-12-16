@@ -1,22 +1,31 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/src/lib/supabase/server";
-import { LogoutButton } from "../features/auth/components/logout-button";
+import { redirect } from 'next/navigation'
+import { Suspense } from 'react'
 
-export default async function HomePage() {
-  const supabase = await createClient();
+import { LogoutButton } from '@/src/features/auth/components/logout-button'
+import { getVerifiedClaims } from '@/src/features/auth/session'
 
-  const { data, error } = await supabase.auth.getClaims();
+export default function HomePage() {
+  return (
+    <main>
+      <Suspense fallback={<p>Loading your dashboard…</p>}>
+        <Dashboard />
+      </Suspense>
+    </main>
+  )
+}
 
-  if (error || !data?.claims?.sub) {
-    redirect("/");
+async function Dashboard() {
+  const claims = await getVerifiedClaims()
+
+  if (!claims) {
+    redirect('/login')
   }
 
   return (
-    <main>
+    <>
       <h1>Grocery PWA</h1>
-      <p>Welcome, {data.claims.email}</p>
-
+      <p>Welcome, {claims.email}</p>
       <LogoutButton />
-    </main>
-  );
+    </>
+  )
 }
