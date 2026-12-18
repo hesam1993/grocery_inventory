@@ -189,6 +189,9 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     p_request_id: request.data,
   })
 
+  if (error?.code === 'P1902') {
+    return { status: 'review', message: 'Restore this product before recording stock.' }
+  }
   if (error?.code === 'P1802') {
     return rejected(`Only ${error.details} ${unit.data} remains. Enter a smaller amount.`)
   }
@@ -208,6 +211,70 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     return status === 0 || status >= 500
       ? unconfirmed
       : rejected('Unable to record stock. Check the amount and try again.')
+  }
+
+  revalidatePath('/inventory')
+  return { status: 'saved' }
+}
+
+export async function changeProductArchive(formData: FormData): Promise<ProductActionResult> {
+  if (!(await matchesSession(formData))) {
+    return sessionExpired
+  }
+
+  const household = rowId.safeParse(formData.get('householdId'))
+  const product = rowId.safeParse(formData.get('productId'))
+  const unit = stockUnit.safeParse(formData.get('unit'))
+  const request = z.uuid().safeParse(formData.get('requestId'))
+  const operation = z.enum(['archive', 'restore']).safeParse(formData.get('operation'))
+  const version = z.string().regex(/^\d+$/).safeParse(formData.get('version'))
+
+  if (
+    !household.success ||
+    !product.success ||
+    !unit.success ||
+    !request.success ||
+    !operation.success ||
+    !version.success
+  ) {
+    return rejected('This product is unavailable. Reload the product and try again.')
+  }
+
+  const restoring = operation.data === 'restore'
+  const count = restoring ? parseQuantity(formData.get('count'), unit.data) : null
+
+  if (restoring && !count) {
+    return rejected(
+      unit.data === 'each'
+        ? 'Enter the current count as a whole number.'
+        : 'Enter the current count using up to three decimal places.',
+    )
+  }
+
+  const supabase = await createClient()
+  const { error, status } = await supabase.rpc('change_product_archive', {
+    p_household_id: household.data,
+    p_product_id: product.data,
+    p_operation: operation.data,
+    p_expected_version: version.data,
+    p_expected_unit: unit.data,
+    p_request_id: request.data,
+    p_count: count?.text,
+  })
+
+  if (error?.code === 'P1901') {
+    return {
+      status: 'review',
+      message: 'This product changed. Review it before changing its archive status.',
+    }
+  }
+  if (error?.code === '42501') {
+    return rejected('This product is unavailable.')
+  }
+  if (error) {
+    return status === 0 || status >= 500
+      ? unconfirmed
+      : rejected(restoring ? 'Unable to restore the product.' : 'Unable to archive the product.')
   }
 
   revalidatePath('/inventory')

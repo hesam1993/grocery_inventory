@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { createClient } from '@/src/lib/supabase/server'
 
+import { ProductArchiveForm } from './product-archive-form'
 import { StockForm } from './stock-form'
 
 const pageSize = 25
@@ -31,13 +32,20 @@ export async function StockPanel({
   const supabase = await createClient()
   const { data: product, error } = await supabase
     .from('products')
-    .select('id,name,unit,quantity::text,stock_version::text')
+    .select('id,name,unit,quantity::text,stock_version::text,archived_at')
     .eq('house_id', householdId)
     .eq('id', productId)
     .maybeSingle()
 
   if (error || !product) {
-    return <p role="alert">This product is unavailable.</p>
+    return (
+      <>
+        <Link href="/inventory" className="underline">
+          Back to inventory
+        </Link>
+        <p role="alert">This product is unavailable.</p>
+      </>
+    )
   }
 
   const historyQuery = supabase
@@ -52,19 +60,38 @@ export async function StockPanel({
   const entries = history?.slice(0, pageSize)
   const older = history && history.length > pageSize ? entries?.at(-1)?.id : undefined
 
+  const archived = product.archived_at !== null
+
   return (
     <>
+      <Link
+        href={archived ? '/inventory?archived=1' : '/inventory'}
+        className="inline-block underline"
+      >
+        {archived ? 'Back to archived products' : 'Back to inventory'}
+      </Link>
       <h1 className="text-2xl font-semibold">{product.name}</h1>
       <p>
-        In stock: {product.quantity} {product.unit}
+        {archived ? 'Stock when archived' : 'In stock'}: {product.quantity} {product.unit}
       </p>
-      <StockForm
-        key={product.id}
+      {!archived && (
+        <StockForm
+          key={product.id}
+          householdId={householdId}
+          actorId={actorId}
+          productId={product.id}
+          unit={product.unit}
+          version={product.stock_version}
+        />
+      )}
+      <ProductArchiveForm
+        key={`${product.id}:${product.stock_version}:${product.unit}`}
         householdId={householdId}
         actorId={actorId}
         productId={product.id}
         unit={product.unit}
         version={product.stock_version}
+        archived={archived}
       />
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Stock history</h2>

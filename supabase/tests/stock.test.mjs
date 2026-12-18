@@ -315,3 +315,181 @@ test('stock history remains attributed after a member leaves and rejects unautho
   assert.equal(entries[0].actor_name, 'Stock Member')
   assert.equal(entries[0].user_id, guest.id)
 })
+
+async function readProduct(supabase, id) {
+  return checked(
+    supabase
+      .from('products')
+      .select('id,unit,quantity::text,stock_version::text,archived_at')
+      .eq('id', id)
+      .single(),
+  )
+}
+
+function archiveRequest(houseId, product, operation, count) {
+  return {
+    p_household_id: houseId,
+    p_product_id: product.id,
+    p_operation: operation,
+    p_expected_version: product.stock_version,
+    p_expected_unit: product.unit,
+    p_request_id: randomUUID(),
+    ...(count === undefined ? {} : { p_count: count }),
+  }
+}
+
+function changeArchive(supabase, args) {
+  return supabase.rpc('change_product_archive', args)
+}
+
+test('a household member can archive a product and still read its identity and history', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const guest = await member(owner)
+  const id = await checked(
+    owner.supabase.rpc(
+      'create_product_with_stock',
+      await productArgs(owner, houseId, { p_unit: 'each', p_opening_quantity: '5' }),
+    ),
+  )
+  const product = await readProduct(guest.supabase, id)
+  const originalHistory = await history(guest.supabase, id)
+
+  assert.equal(
+    await checked(changeArchive(guest.supabase, archiveRequest(houseId, product, 'archive'))),
+    'archived',
+  )
+  const archived = await readProduct(owner.supabase, id)
+  assert.equal(archived.id, id)
+  assert.equal(archived.quantity, '5')
+  assert.ok(Number.isFinite(Date.parse(archived.archived_at)))
+  assert.deepEqual(await history(guest.supabase, id), originalHistory)
+
+  const active = await checked(
+    owner.supabase.from('products').select('id').eq('id', id).is('archived_at', null),
+  )
+  assert.deepEqual(active, [])
+})
+
+test('archived products reject every stock movement, including a no-op correction', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const id = await checked(
+    owner.supabase.rpc(
+      'create_product_with_stock',
+      await productArgs(owner, houseId, { p_unit: 'each', p_opening_quantity: '5' }),
+    ),
+  )
+  const product = await readProduct(owner.supabase, id)
+  await checked(changeArchive(owner.supabase, archiveRequest(houseId, product, 'archive')))
+  const archived = await readProduct(owner.supabase, id)
+
+  for (const [type, amount] of [
+    ['consume', '1'],
+    ['restock', '1'],
+    ['correction', '5'],
+  ]) {
+    const { error } = await record(
+      owner.supabase,
+      movement(houseId, id, type, amount, {
+        p_expected_version: archived.stock_version,
+      }),
+    )
+    assert.equal(error?.code, 'P1902')
+  }
+  assert.equal((await readProduct(owner.supabase, id)).quantity, '5')
+  assert.equal((await history(owner.supabase, id)).length, 1)
+})
+
+test('restoring requires a counted amount and corrects stock once while retaining earlier history', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const guest = await member(owner)
+  const id = await checked(
+    owner.supabase.rpc(
+      'create_product_with_stock',
+      await productArgs(owner, houseId, { p_unit: 'each', p_opening_quantity: '5' }),
+    ),
+  )
+  const product = await readProduct(owner.supabase, id)
+  const archive = archiveRequest(houseId, product, 'archive')
+  await checked(changeArchive(guest.supabase, archive))
+  const archived = await readProduct(guest.supabase, id)
+
+  const missingCount = await changeArchive(
+    guest.supabase,
+    archiveRequest(houseId, archived, 'restore'),
+  )
+  assert.equal(missingCount.error?.code, '22023')
+  assert.ok((await readProduct(guest.supabase, id)).archived_at)
+
+  const restore = archiveRequest(houseId, archived, 'restore', '0')
+  const results = await Promise.all([
+    checked(changeArchive(guest.supabase, restore)),
+    checked(changeArchive(guest.supabase, restore)),
+  ])
+  assert.deepEqual(results, ['restored', 'restored'])
+
+  // A delayed replay of the original archive request cannot archive the restored product.
+  assert.equal(await checked(changeArchive(guest.supabase, archive)), 'archived')
+  const active = await readProduct(owner.supabase, id)
+  assert.equal(active.archived_at, null)
+  assert.equal(active.quantity, '0')
+  const entries = await history(owner.supabase, id)
+  assert.deepEqual(
+    entries.map(({ movement_type, old_quantity, new_quantity, user_id }) => [
+      movement_type,
+      old_quantity,
+      new_quantity,
+      user_id,
+    ]),
+    [
+      ['opening', '0', '5', owner.id],
+      ['correction', '5', '0', guest.id],
+    ],
+  )
+
+  await checked(changeArchive(owner.supabase, archiveRequest(houseId, active, 'archive')))
+  const reArchived = await readProduct(owner.supabase, id)
+  const stale = await changeArchive(guest.supabase, { ...restore, p_request_id: randomUUID() })
+  assert.equal(stale.error?.code, 'P1901')
+  await checked(changeArchive(owner.supabase, archiveRequest(houseId, reArchived, 'restore', '0')))
+  assert.equal((await history(owner.supabase, id)).length, 2)
+})
+
+test('archive writes are limited to household members and reject a stock snapshot that changed', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const outsider = await person('Other Owner')
+  const otherHouseId = await household(outsider)
+  const id = await checked(
+    owner.supabase.rpc(
+      'create_product_with_stock',
+      await productArgs(owner, houseId, { p_unit: 'each', p_opening_quantity: '5' }),
+    ),
+  )
+  const product = await readProduct(owner.supabase, id)
+  const archive = archiveRequest(houseId, product, 'archive')
+
+  const foreignHousehold = await changeArchive(outsider.supabase, archive)
+  const foreignProduct = await changeArchive(outsider.supabase, {
+    ...archive,
+    p_household_id: otherHouseId,
+  })
+  assert.equal(foreignHousehold.error?.code, '42501')
+  assert.equal(foreignProduct.error?.code, '42501')
+  assert.ok(
+    (
+      await owner.supabase
+        .from('products')
+        .update({ archived_at: new Date().toISOString() })
+        .eq('id', id)
+    ).error,
+  )
+
+  await checked(record(owner.supabase, movement(houseId, id, 'consume', '1')))
+  assert.equal((await changeArchive(owner.supabase, archive)).error?.code, 'P1901')
+  const active = await readProduct(owner.supabase, id)
+  assert.equal(active.archived_at, null)
+  assert.equal(active.quantity, '4')
+})

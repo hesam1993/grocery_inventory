@@ -52,22 +52,23 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
   if (params.stock !== undefined) {
     const id = typeof params.stock === 'string' ? productId.safeParse(params.stock) : null
     const before = typeof params.before === 'string' ? productId.safeParse(params.before) : null
-    return (
-      <>
-        <Link href="/inventory" className="underline">
-          Back to inventory
-        </Link>
-        {id?.success ? (
-          <StockPanel
-            actorId={claims.sub}
-            householdId={householdId}
-            productId={id.data}
-            before={before?.data}
-          />
-        ) : (
+    if (!id?.success) {
+      return (
+        <>
+          <Link href="/inventory" className="underline">
+            Back to inventory
+          </Link>
           <p role="alert">This product is unavailable.</p>
-        )}
-      </>
+        </>
+      )
+    }
+    return (
+      <StockPanel
+        actorId={claims.sub}
+        householdId={householdId}
+        productId={id.data}
+        before={before?.data}
+      />
     )
   }
 
@@ -82,6 +83,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
             .select(productSettings)
             .eq('house_id', householdId)
             .eq('id', id.data)
+            .is('archived_at', null)
             .maybeSingle()
         : { data: null, error: null }
 
@@ -122,6 +124,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
     )
   }
 
+  const archived = params.archived === '1'
   const products = []
   const pageSize = 1000
   let afterId: number | undefined
@@ -134,7 +137,12 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
       .order('id')
       .limit(pageSize)
 
-    const { data, error } = await (afterId === undefined ? batch : batch.gt('id', afterId))
+    const visibility = archived
+      ? batch.not('archived_at', 'is', null)
+      : batch.is('archived_at', null)
+    const { data, error } = await (afterId === undefined
+      ? visibility
+      : visibility.gt('id', afterId))
 
     if (error) {
       return <p role="alert">Unable to load products. Reload the page to try again.</p>
@@ -155,13 +163,21 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Inventory</h1>
-        <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
-          Add product
-        </Link>
+        <h1 className="text-2xl font-semibold">{archived ? 'Archived products' : 'Inventory'}</h1>
+        {!archived && (
+          <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
+            Add product
+          </Link>
+        )}
       </div>
+      <Link
+        href={archived ? '/inventory' : '/inventory?archived=1'}
+        className="inline-block underline"
+      >
+        {archived ? 'Active inventory' : 'Archived products'}
+      </Link>
       {products.length === 0 ? (
-        <p>Your inventory is empty.</p>
+        <p>{archived ? 'No archived products.' : 'Your inventory is empty.'}</p>
       ) : (
         <ul className="divide-y border-y">
           {products.map((product) => (
@@ -176,18 +192,24 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
                 </p>
                 <Link
                   href={`/inventory?stock=${product.id}`}
-                  aria-label={`Manage stock for ${product.name}`}
+                  aria-label={
+                    archived
+                      ? `View archived product ${product.name}`
+                      : `Manage stock for ${product.name}`
+                  }
                   className="underline"
                 >
-                  Stock
+                  {archived ? 'View' : 'Stock'}
                 </Link>
-                <Link
-                  href={`/inventory?edit=${product.id}`}
-                  aria-label={`Edit ${product.name}`}
-                  className="underline"
-                >
-                  Edit
-                </Link>
+                {!archived && (
+                  <Link
+                    href={`/inventory?edit=${product.id}`}
+                    aria-label={`Edit ${product.name}`}
+                    className="underline"
+                  >
+                    Edit
+                  </Link>
+                )}
               </div>
             </li>
           ))}

@@ -81,14 +81,14 @@ isOneToOne: true
                   ]
                 },"products": {
                   Row: {
-                    "category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"stock_version": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
+                    "archived_at": string | null,"category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"stock_version": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
+                    "archived_at"?: string | null,"category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
                   }
                   Update: {
-                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
+                    "archived_at"?: string | null,"category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
                   }
                   Relationships: [
                     {
@@ -159,6 +159,9 @@ isOneToOne: false
                            },
 "change_household_membership":
 { Args: { "p_change": string,"p_membership_id": number }; Returns: string
+                           },
+"change_product_archive":
+{ Args: { "p_count"?: string,"p_expected_unit": string,"p_expected_version": string,"p_household_id": number,"p_operation": string,"p_product_id": number,"p_request_id": string }; Returns: string
                            },
 "consume_password_reset":
 { Args: { "p_token_hash": string }; Returns: {
