@@ -8,6 +8,7 @@ import { HouseholdInvitations } from '@/src/features/households/components/house
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { createClient } from '@/src/lib/supabase/server'
+import type { Database } from '@/src/types/database.types'
 
 export default function HomePage() {
   return (
@@ -57,7 +58,7 @@ async function Dashboard() {
           </section>
         </>
       )}
-      {household && <MemberList canManage={isOwner} />}
+      {household && <MemberList householdId={household.id} canManage={isOwner} />}
       {household && isOwner && (
         <>
           <RenameHouseholdForm id={household.id} name={household.name} />
@@ -69,12 +70,27 @@ async function Dashboard() {
   )
 }
 
-async function MemberList({ canManage }: { canManage: boolean }) {
+async function MemberList({ householdId, canManage }: { householdId: number; canManage: boolean }) {
   const supabase = await createClient()
-  const { data: members, error } = await supabase.rpc('list_household_members')
+  const members: Database['public']['Functions']['list_household_members']['Returns'] = []
+  const pageSize = 1000
 
-  if (error) {
-    return <p role="alert">Unable to load household members. Reload the page to try again.</p>
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .rpc('list_household_members', { p_household_id: householdId })
+      .order('name')
+      .order('membership_id')
+      .range(offset, offset + pageSize - 1)
+
+    if (error) {
+      return <p role="alert">Unable to load household members. Reload the page to try again.</p>
+    }
+
+    members.push(...data)
+
+    if (data.length < pageSize) {
+      break
+    }
   }
 
   return <HouseholdMembers members={members} canManage={canManage} />

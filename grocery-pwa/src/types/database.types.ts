@@ -166,7 +166,7 @@ isOneToOne: false
 { Args: { "p_token": string }; Returns: boolean
                            },
 "list_household_members":
-{ Args: Record<PropertyKey, never>; Returns: {
+{ Args: { "p_household_id"?: number }; Returns: {
               "is_self": boolean,"membership_id": number,"name": string,"role": string
             }[]
                            },

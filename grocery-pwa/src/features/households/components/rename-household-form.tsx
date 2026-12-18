@@ -17,7 +17,7 @@ export function RenameHouseholdForm({ id, name }: { id: number; name: string }) 
           id="rename-household"
           name="name"
           required
-          defaultValue={name}
+          defaultValue={state.name ?? name}
           className="rounded-md border p-2"
         />
         <button type="submit" className="self-start underline" disabled={pending}>

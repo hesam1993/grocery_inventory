@@ -13,6 +13,7 @@ const rowId = z.coerce.number().int().positive()
 const membershipChange = z.enum(['promote', 'remove', 'leave', 'step_down'])
 
 type SettingsState = { message?: string; error?: boolean }
+type RenameState = SettingsState & { name?: string }
 
 export async function createHousehold(
   _previousMessage: string,
@@ -43,18 +44,23 @@ export async function createHousehold(
 }
 
 export async function renameHousehold(
-  _state: SettingsState,
+  _state: RenameState,
   formData: FormData,
-): Promise<SettingsState> {
+): Promise<RenameState> {
   if (!(await getVerifiedClaims())) {
     redirect('/login')
   }
 
-  const name = householdName.safeParse(formData.get('name'))
+  const submittedName = formData.get('name')
+  const name = householdName.safeParse(submittedName)
   const id = rowId.safeParse(formData.get('householdId'))
 
   if (!name.success) {
-    return { error: true, message: householdNameError }
+    return {
+      error: true,
+      message: householdNameError,
+      name: typeof submittedName === 'string' ? submittedName : undefined,
+    }
   }
 
   if (!id.success) {
@@ -70,7 +76,11 @@ export async function renameHousehold(
     .maybeSingle()
 
   if (error || !data) {
-    return { error: true, message: 'Unable to rename this household. Check that you are an owner and try again.' }
+    return {
+      error: true,
+      message: 'Unable to rename this household. Check that you are an owner and try again.',
+      name: name.data,
+    }
   }
 
   revalidatePath('/')
