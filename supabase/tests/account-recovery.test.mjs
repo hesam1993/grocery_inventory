@@ -13,8 +13,10 @@ const {
 } = process.env
 
 const isLocal = (value) => value && ['localhost', '127.0.0.1'].includes(new URL(value).hostname)
-if (!isLocal(url) || !key || !adminKey || (app && !isLocal(app)) || (inbox && !isLocal(inbox))) {
-  throw new Error('Use a disposable local Supabase stack and app for the account recovery tests.')
+if (!isLocal(url) || !key || !adminKey || !isLocal(app) || !isLocal(inbox)) {
+  throw new Error(
+    'Set SUPABASE_TEST_URL, SUPABASE_TEST_KEY, SUPABASE_TEST_ADMIN_KEY, APP_TEST_URL, and MAILPIT_TEST_URL for a disposable local Supabase stack and app.',
+  )
 }
 
 const client = (apiKey = key) => createClient(url, apiKey, { auth: { persistSession: false } })
@@ -139,19 +141,18 @@ test('reset email preview works across browsers, only the confirmed update consu
   const before = await fetch(new URL('/', app), { headers: { cookie: oldAppCookie } })
   assert.match(await before.text(), /Password reset tests/)
 
-  const requested = await post('/auth/account-email', {
-    kind: 'recovery',
-    email: credentials.email,
-  })
-  const unknown = await post('/auth/account-email', {
-    kind: 'recovery',
-    email: `${randomUUID()}@example.com`,
-  })
-  const repeated = await post('/auth/account-email', {
-    kind: 'recovery',
-    email: credentials.email.toUpperCase(),
-  })
-  for (const response of [requested, unknown, repeated]) {
+  const unconfirmed = `unconfirmed-${randomUUID()}@example.com`
+  await checked(client().auth.signUp({ email: unconfirmed, password: randomUUID() }))
+  const addresses = [
+    credentials.email,
+    `${randomUUID()}@example.com`,
+    credentials.email.toUpperCase(),
+    unconfirmed,
+  ]
+  const responses = await Promise.all(
+    addresses.map((email) => post('/auth/account-email', { kind: 'recovery', email })),
+  )
+  for (const response of responses) {
     assert.equal(response.status, 303)
     assert.equal(response.headers.get('location'), '/forgot-password?sent=1')
   }
@@ -161,11 +162,17 @@ test('reset email preview works across browsers, only the confirmed update consu
   assert.equal((await messagesFor(credentials.email, recoverySubject)).length, 1)
   const preview = await fetch(link)
   assert.ok(preview.ok)
-  assert.match(await preview.text(), /Continue to password reset/)
+  const previewBody = await preview.text()
+  assert.match(previewBody, /Continue to password reset/)
+  assert.match(previewBody, /name="referrer" content="strict-origin"/)
   assert.equal(preview.headers.getSetCookie().length, 0)
-  const token = link.searchParams.get('token_hash')
+  const token = link.searchParams.get('token')
 
-  // A raw recovery token is not accepted by the signup confirmation route.
+  // The emailed capability cannot mint a session through the public Auth API.
+  const exchanged = await client().auth.verifyOtp({ type: 'recovery', token_hash: token })
+  assert.ok(exchanged.error)
+
+  // It also cannot be approved by the app's signup confirmation route.
   const forged = await fetch(new URL(`/auth/confirm?type=email&token_hash=${token}`, app), {
     redirect: 'manual',
   })
@@ -226,12 +233,16 @@ test('a Supabase recovery OTP session cannot read or change household data', asy
   const credentials = await account()
   const { supabase } = await signIn(credentials)
   await checked(supabase.rpc('create_household', { p_name: 'Restricted recovery session' }))
-  await post('/auth/account-email', { kind: 'recovery', email: credentials.email })
-  const link = messageLink(await emailMessage(credentials.email, recoverySubject))
+  const generated = await checked(
+    client(adminKey).auth.admin.generateLink({
+      type: 'recovery',
+      email: credentials.email,
+    }),
+  )
   const { session } = await checked(
     client().auth.verifyOtp({
       type: 'recovery',
-      token_hash: link.searchParams.get('token_hash'),
+      token_hash: generated.properties.hashed_token,
     }),
   )
   const recoveryData = dataAccess(session.access_token)
@@ -262,8 +273,16 @@ test('resent signup confirmation activates the original account and opens an app
   // The disposable local Auth config limits sends for the same address to one per second.
   await new Promise((resolve) => setTimeout(resolve, 1100))
 
-  const resend = await post('/auth/account-email', { kind: 'confirmation', email })
-  assert.equal(resend.headers.get('location'), '/resend-confirmation?sent=1')
+  const confirmed = await account()
+  const responses = await Promise.all(
+    [email, confirmed.email, `${randomUUID()}@example.com`].map((email) =>
+      post('/auth/account-email', { kind: 'confirmation', email }),
+    ),
+  )
+  for (const response of responses) {
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('location'), '/resend-confirmation?sent=1')
+  }
   const resent = messageLink(await emailMessage(email, subject, firstEmail.ID))
   assert.notEqual(resent.searchParams.get('token_hash'), original.searchParams.get('token_hash'))
   const obsolete = await fetch(original, { redirect: 'manual' })
@@ -279,36 +298,27 @@ test('resent signup confirmation activates the original account and opens an app
   assert.equal(signedIn.user.id, user.id)
 })
 
-test('a later password reset link supersedes an earlier link before it can modify the account', async () => {
+test('one emailed reset capability permits only one of two simultaneous password changes', async () => {
   const credentials = await account()
   await post('/auth/account-email', { kind: 'recovery', email: credentials.email })
-  const original = await emailMessage(credentials.email, recoverySubject)
-  const originalToken = messageLink(original).searchParams.get('token_hash')
-
-  // Request the second email through Auth after its local send cooldown.
-  // The app applies a longer cooldown to its own form.
-  await new Promise((resolve) => setTimeout(resolve, 1100))
-  await checked(client().auth.resetPasswordForEmail(credentials.email))
-  const replacement = await emailMessage(credentials.email, recoverySubject, original.ID)
-  const replacementToken = messageLink(replacement).searchParams.get('token_hash')
-  assert.notEqual(replacementToken, originalToken)
-
-  const password = randomUUID()
-  const obsolete = await post('/auth/recovery/continue', { token: originalToken })
-  const denied = await post(
-    '/reset-password/update',
-    { password, confirmPassword: password },
-    cookiesFrom(obsolete),
+  const link = messageLink(await emailMessage(credentials.email, recoverySubject))
+  const token = link.searchParams.get('token')
+  const continued = await post('/auth/recovery/continue', { token })
+  const cookie = cookiesFrom(continued)
+  const attempts = await Promise.all(
+    [randomUUID(), randomUUID()].map(async (password) => ({
+      password,
+      destination: (
+        await post('/reset-password/update', { password, confirmPassword: password }, cookie)
+      ).headers.get('location'),
+    })),
   )
-  assert.equal(denied.headers.get('location'), '/reset-password?error=link')
-  await signIn(credentials)
-
-  const current = await post('/auth/recovery/continue', { token: replacementToken })
-  const applied = await post(
-    '/reset-password/update',
-    { password, confirmPassword: password },
-    cookiesFrom(current),
-  )
-  assert.equal(applied.headers.get('location'), '/login?passwordReset=1')
-  await signIn({ email: credentials.email, password })
+  assert.deepEqual(attempts.map(({ destination }) => destination).sort(), [
+    '/login?passwordReset=1',
+    '/reset-password?error=link',
+  ])
+  await signIn({
+    email: credentials.email,
+    password: attempts.find(({ destination }) => destination === '/login?passwordReset=1').password,
+  })
 })

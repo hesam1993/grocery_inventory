@@ -5,7 +5,9 @@ import { Suspense } from 'react'
 
 import { isRecoveryToken, recoveryCookie } from '@/src/features/auth/account-recovery'
 
-export const metadata: Metadata = { referrer: 'no-referrer' }
+import { minimumPasswordLength } from '@/src/features/auth/password-policy'
+
+export const metadata: Metadata = { referrer: 'strict-origin' }
 
 export default function ResetPassword({ searchParams }: PageProps<'/reset-password'>) {
   return (
@@ -19,7 +21,7 @@ export default function ResetPassword({ searchParams }: PageProps<'/reset-passwo
 }
 
 async function ResetForm({ searchParams }: Pick<PageProps<'/reset-password'>, 'searchParams'>) {
-  const { token_hash: token, error } = await searchParams
+  const { token, error } = await searchParams
   if (isRecoveryToken(token)) {
     return (
       <form method="post" action="/auth/recovery/continue">
@@ -55,7 +57,7 @@ async function ResetForm({ searchParams }: Pick<PageProps<'/reset-password'>, 's
         name="password"
         type="password"
         autoComplete="new-password"
-        minLength={12}
+        minLength={minimumPasswordLength}
         required
         className="rounded-md border p-2"
       />
@@ -65,12 +67,14 @@ async function ResetForm({ searchParams }: Pick<PageProps<'/reset-password'>, 's
         name="confirmPassword"
         type="password"
         autoComplete="new-password"
-        minLength={12}
+        minLength={minimumPasswordLength}
         required
         className="rounded-md border p-2"
       />
       {error === 'password' && (
-        <p role="alert">Enter matching passwords with at least 12 characters.</p>
+        <p role="alert">
+          Enter matching passwords with at least {minimumPasswordLength} characters.
+        </p>
       )}
       <button type="submit" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
         Change password

@@ -27,11 +27,19 @@ Before upgrading a database with imported products, check that their stock units
 
 ## Hosted account email setup
 
+Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and the server-only
+`SUPABASE_SECRET_KEY` in the hosting environment. The secret key is required for signup
+confirmation, confirmation resend, and password reset requests.
+
 Configure Supabase Auth with your app's HTTPS Site URL and SMTP. Use the confirmation,
 recovery, and password-change templates under `supabase/templates/`, enable the password-change
-notification, and set the email OTP expiration to 3,600 seconds. Apply the migrations before
-enabling the account flows. Existing sessions created by a confirmation link before the
-session-approval migration may require signing in again.
+notification, and set email OTP expiration to 3,600 seconds. The recovery template must use
+the supplied `RedirectTo` URL with the app-issued token. Apply the migrations and templates
+before enabling these flows. Users with existing email-confirmation sessions may need to
+sign in again.
+
+In staging, verify a resent confirmation, a password reset opened in a different browser,
+and receipt of the password-change notice.
 
 ## Checks
 

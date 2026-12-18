@@ -2,13 +2,14 @@ import { cookies } from 'next/headers'
 
 import {
   authRedirect,
+  hashRecoveryToken,
   isRecoveryToken,
   isSameOrigin,
   recoveryCookie,
   recoveryCookiePath,
 } from '@/src/features/auth/account-recovery'
 import { passwordSchema } from '@/src/features/auth/schemas'
-import { createAuthClient } from '@/src/lib/supabase/auth-only'
+import { createAuthAdmin, createAuthClient } from '@/src/lib/supabase/auth-only'
 import { createClient } from '@/src/lib/supabase/server'
 
 export async function POST(request: Request) {
@@ -23,11 +24,29 @@ export async function POST(request: Request) {
     return authRedirect('/reset-password?error=password')
   }
 
-  // Keep the Auth recovery session in server memory. It never becomes an app cookie.
   cookieStore.set(recoveryCookie, '', { path: recoveryCookiePath, maxAge: 0 })
+  const admin = createAuthAdmin()
+  const { data: account, error: consumeError } = await admin
+    .rpc('consume_password_reset', { p_token_hash: hashRecoveryToken(token) })
+    .maybeSingle()
+  if (consumeError || !account) return authRedirect('/reset-password?error=link')
+
+  // Only the server exchanges a native Auth token. The emailed token works
+  // solely on this password endpoint and cannot mint a Supabase session.
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({
+    type: 'recovery',
+    email: account.email,
+  })
+  if (linkError || link.user.id !== account.user_id) {
+    return authRedirect('/reset-password?error=update')
+  }
+
   const { auth } = createAuthClient()
-  const { error: linkError } = await auth.verifyOtp({ type: 'recovery', token_hash: token })
-  if (linkError) return authRedirect('/reset-password?error=link')
+  const { error: sessionError } = await auth.verifyOtp({
+    type: 'recovery',
+    token_hash: link.properties.hashed_token,
+  })
+  if (sessionError) return authRedirect('/reset-password?error=update')
 
   const { error } = await auth.updateUser({ password: password.data })
   await auth.signOut({ scope: 'local' })

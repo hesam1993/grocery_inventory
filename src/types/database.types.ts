@@ -152,13 +152,18 @@ isOneToOne: false
           }
           Functions: {
             "allow_account_email":
-{ Args: { "p_email": string,"p_kind": string }; Returns: boolean
+{ Args: { "p_email": string,"p_kind": string,"p_reset_hash"?: string }; Returns: boolean
                            },
 "approve_signup_session":
 { Args: { "p_session_id": string,"p_user_id": string }; Returns: undefined
                            },
 "change_household_membership":
 { Args: { "p_change": string,"p_membership_id": number }; Returns: string
+                           },
+"consume_password_reset":
+{ Args: { "p_token_hash": string }; Returns: {
+              "email": string,"user_id": string
+            }[]
                            },
 "create_household":
 { Args: { "p_name": string }; Returns: undefined

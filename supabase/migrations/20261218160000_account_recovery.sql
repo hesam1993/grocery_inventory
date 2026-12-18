@@ -88,7 +88,17 @@ create table private.account_email_limits (
 
 create index account_email_limits_expiry_idx on private.account_email_limits (next_request_at);
 
-create function public.allow_account_email(p_email text, p_kind text)
+create table private.password_reset_links (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  token_hash text not null unique,
+  credential_fingerprint bytea not null,
+  expires_at timestamptz not null
+);
+
+create function public.allow_account_email(
+  p_email text, p_kind text, p_reset_hash text default null
+)
 returns boolean
 language plpgsql
 security definer
@@ -97,7 +107,8 @@ as $$
 declare
   address text := lower(btrim(p_email));
 begin
-  if address is null or p_kind is null or p_kind not in ('confirmation', 'recovery') then
+  if address is null or p_kind is null or p_kind not in ('confirmation', 'recovery')
+    or (p_kind = 'recovery' and (p_reset_hash is null or p_reset_hash !~ '^[a-f0-9]{64}$')) then
     return false;
   end if;
 
@@ -111,15 +122,51 @@ begin
     return false;
   end if;
 
-  return exists (
-    select 1 from auth.users as account
-    where lower(account.email) = address
-      and account.deleted_at is null
-      and (account.banned_until is null or account.banned_until <= now())
-      and (account.email_confirmed_at is null) = (p_kind = 'confirmation')
-  );
+  if p_kind = 'confirmation' then
+    return exists (
+      select 1 from auth.users as account
+      where lower(account.email) = address and account.email_confirmed_at is null
+        and account.deleted_at is null
+        and (account.banned_until is null or account.banned_until <= now())
+    );
+  end if;
+
+  insert into private.password_reset_links
+    (user_id, email, token_hash, credential_fingerprint, expires_at)
+  select account.id, account.email, p_reset_hash,
+         sha256(convert_to(coalesce(account.encrypted_password, ''), 'UTF8')),
+         now() + interval '1 hour'
+  from auth.users as account
+  where lower(account.email) = address and account.email_confirmed_at is not null
+    and account.deleted_at is null
+    and (account.banned_until is null or account.banned_until <= now())
+  on conflict (user_id) do update
+  set email = excluded.email, token_hash = excluded.token_hash,
+      credential_fingerprint = excluded.credential_fingerprint, expires_at = excluded.expires_at;
+
+  return found;
 end;
 $$;
 
-revoke execute on function public.allow_account_email(text, text) from public, anon, authenticated;
-grant execute on function public.allow_account_email(text, text) to service_role;
+create function public.consume_password_reset(p_token_hash text)
+returns table (user_id uuid, email text)
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from private.password_reset_links as link
+  using auth.users as account
+  where link.token_hash = p_token_hash
+    and link.expires_at > now()
+    and account.id = link.user_id and account.email = link.email
+    and account.email_confirmed_at is not null and account.deleted_at is null
+    and (account.banned_until is null or account.banned_until <= now())
+    -- A password change invalidates every link issued against the previous credential.
+    and link.credential_fingerprint = sha256(convert_to(coalesce(account.encrypted_password, ''), 'UTF8'))
+  returning link.user_id, link.email;
+$$;
+
+revoke execute on function public.allow_account_email(text, text, text),
+  public.consume_password_reset(text) from public, anon, authenticated;
+grant execute on function public.allow_account_email(text, text, text),
+  public.consume_password_reset(text) to service_role;

@@ -7,6 +7,8 @@ import { authPath } from '@/src/features/households/invitation-links'
 
 import { register, type AuthState } from '../actions'
 
+import { minimumPasswordLength } from '../password-policy'
+
 const initialState: AuthState = {
     status: 'idle',
     message: '',
@@ -47,7 +49,7 @@ export function RegisterForm({ invitation }: { invitation?: string }) {
                 name="password"
                 type="password"
                 autoComplete="new-password"
-                minLength={12}
+                minLength={minimumPasswordLength}
                 required
                 className="rounded-md border p-2"
             />

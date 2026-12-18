@@ -1,3 +1,7 @@
+import 'server-only'
+
+import { createHash } from 'node:crypto'
+
 export const recoveryCookie = 'password-recovery'
 export const recoveryCookiePath = '/reset-password'
 
@@ -7,7 +11,11 @@ export const accountEmailPaths = {
 } as const
 
 export function isRecoveryToken(value: unknown): value is string {
-  return typeof value === 'string' && /^(?:pkce_)?[a-f0-9]{56}$/i.test(value)
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+}
+
+export function hashRecoveryToken(token: string) {
+  return createHash('sha256').update(token).digest('hex')
 }
 
 export function authRedirect(location: string) {
