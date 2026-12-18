@@ -1,5 +1,8 @@
 const invitationPrefix = '/invitations/'
 
+export const unavailableInvitationMessage =
+  'This invitation is unavailable. Ask a household owner for a new invitation.'
+
 export function getInvitationToken(value: unknown) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
     ? value
@@ -8,6 +11,10 @@ export function getInvitationToken(value: unknown) {
 
 export function invitationPath(token: string) {
   return invitationPrefix + token
+}
+
+export function invitationDestination(token?: string) {
+  return token ? invitationPath(token) : '/'
 }
 
 export function authPath(path: '/login' | '/register', token?: string) {

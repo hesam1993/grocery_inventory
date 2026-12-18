@@ -4,12 +4,16 @@ import { Suspense } from 'react'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { JoinHouseholdForm } from '@/src/features/households/components/join-household-form'
-import { authPath, getInvitationToken } from '@/src/features/households/invitation-links'
+import {
+  authPath,
+  getInvitationToken,
+  unavailableInvitationMessage,
+} from '@/src/features/households/invitation-links'
 import { createClient } from '@/src/lib/supabase/server'
 
 export const metadata: Metadata = {
   title: 'Household invitation',
-  referrer: 'no-referrer',
+  referrer: 'same-origin',
   robots: { index: false, follow: false },
 }
 
@@ -31,18 +35,6 @@ async function Invitation({ params }: { params: Promise<{ token: string }> }) {
     return <UnavailableInvitation />
   }
 
-  if (!(await getVerifiedClaims())) {
-    return (
-      <>
-        <p>Sign in or create an account to continue with this invitation.</p>
-        <div className="flex gap-4">
-          <Link className="underline" href={authPath('/login', token)}>Sign in</Link>
-          <Link className="underline" href={authPath('/register', token)}>Create an account</Link>
-        </div>
-      </>
-    )
-  }
-
   const supabase = await createClient()
   const { data: available, error } = await supabase.rpc('household_invitation_is_available', {
     p_token: token,
@@ -56,9 +48,21 @@ async function Invitation({ params }: { params: Promise<{ token: string }> }) {
     return <UnavailableInvitation />
   }
 
+  if (!(await getVerifiedClaims())) {
+    return (
+      <>
+        <p>Sign in or create an account to continue with this invitation.</p>
+        <div className="flex gap-4">
+          <Link className="underline" href={authPath('/login', token)}>Sign in</Link>
+          <Link className="underline" href={authPath('/register', token)}>Create an account</Link>
+        </div>
+      </>
+    )
+  }
+
   return <JoinHouseholdForm token={token} />
 }
 
 function UnavailableInvitation() {
-  return <p>This invitation is unavailable. Ask a household owner for a new invitation.</p>
+  return <p>{unavailableInvitationMessage}</p>
 }

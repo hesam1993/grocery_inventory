@@ -7,9 +7,7 @@ import { z } from 'zod'
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { createClient } from '@/src/lib/supabase/server'
 
-import { authPath, getInvitationToken } from './invitation-links'
-
-const unavailableMessage = 'This invitation is unavailable. Ask a household owner for a new invitation.'
+import { authPath, getInvitationToken, unavailableInvitationMessage } from './invitation-links'
 
 export async function createInvitation(): Promise<{
   invitation?: { id: string; token: string }
@@ -58,7 +56,7 @@ export async function redeemInvitation(_message: string, formData: FormData) {
   const token = getInvitationToken(formData.get('token'))
 
   if (!token) {
-    return unavailableMessage
+    return unavailableInvitationMessage
   }
 
   if (!(await getVerifiedClaims())) {
@@ -72,8 +70,8 @@ export async function redeemInvitation(_message: string, formData: FormData) {
     return 'Verify your email before joining a household.'
   }
 
-  if (result === 'unavailable') {
-    return unavailableMessage
+  if (result === 'unavailable' || error?.code === '23514') {
+    return unavailableInvitationMessage
   }
 
   if (result === 'already_member') {

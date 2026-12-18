@@ -5,9 +5,9 @@ import { Suspense } from 'react'
 
 import { RegisterForm } from '@/src/features/auth/components/register-form'
 import { getVerifiedClaims } from '@/src/features/auth/session'
-import { authPath, getInvitationToken, invitationPath } from '@/src/features/households/invitation-links'
+import { authPath, getInvitationToken, invitationDestination } from '@/src/features/households/invitation-links'
 
-export const metadata: Metadata = { referrer: 'no-referrer' }
+export const metadata: Metadata = { referrer: 'same-origin' }
 
 export default function RegisterPage({ searchParams }: PageProps<'/register'>) {
   return (
@@ -25,7 +25,7 @@ async function Registration({ searchParams }: Pick<PageProps<'/register'>, 'sear
   const invitation = getInvitationToken((await searchParams).invitation)
 
   if (await getVerifiedClaims()) {
-    redirect(invitation ? invitationPath(invitation) : '/')
+    redirect(invitationDestination(invitation))
   }
 
   return (

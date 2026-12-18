@@ -1,6 +1,6 @@
 'use server'
 import { createClient, signOutCurrentSession } from '@/src/lib/supabase/server'
-import { getInvitationToken, invitationPath } from '@/src/features/households/invitation-links'
+import { getInvitationToken, invitationDestination, invitationPath } from '@/src/features/households/invitation-links'
 import { loginSchema, registerSchema } from './schemas'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -35,7 +35,7 @@ export async function login(
     }
 
     const invitation = getInvitationToken(formData.get('invitation'))
-    redirect(invitation ? invitationPath(invitation) : '/')
+    redirect(invitationDestination(invitation))
 }
 
 export async function register(
