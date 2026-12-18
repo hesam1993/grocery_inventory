@@ -1,5 +1,5 @@
 'use server'
-import { createClient } from '@/src/lib/supabase/server'
+import { createClient, signOutCurrentSession } from '@/src/lib/supabase/server'
 import { loginSchema, registerSchema } from './schemas'
 import { redirect } from 'next/navigation'
 
@@ -79,20 +79,12 @@ export async function register(
 }
 
 export async function logout(): Promise<AuthState> {
-    // Supabase clears the local session before the revocation request finishes.
-    // Keep the browser's session cookie until revocation succeeds.
-    const cookieWrites: (() => void)[] = []
-    const supabase = await createClient((write) => cookieWrites.push(write))
-
-    const { error } = await supabase.auth.signOut({ scope: 'local' })
-
-    if (error) {
+    if (!(await signOutCurrentSession())) {
         return {
             status: 'error',
             message: 'Unable to sign out. Please try again.',
         }
     }
 
-    cookieWrites.forEach((write) => write())
     redirect('/login')
 }
