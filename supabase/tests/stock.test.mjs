@@ -493,3 +493,29 @@ test('archive writes are limited to household members and reject a stock snapsho
   assert.equal(active.archived_at, null)
   assert.equal(active.quantity, '4')
 })
+
+test('a product settings form opened before archive cannot change the archived product', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const { p_category_id } = await productArgs(owner, houseId)
+  const id = await checked(
+    owner.supabase.rpc(
+      'create_product_with_stock',
+      await productArgs(owner, houseId, { p_opening_quantity: '0' }),
+    ),
+  )
+  const product = await readProduct(owner.supabase, id)
+  await checked(changeArchive(owner.supabase, archiveRequest(houseId, product, 'archive')))
+
+  const edit = await owner.supabase.rpc('save_product', {
+    p_household_id: houseId,
+    p_product_id: id,
+    p_expected_unit: product.unit,
+    p_name: 'Updated name',
+    p_category_id,
+    p_unit: 'g',
+    p_replenish: false,
+  })
+  assert.equal(edit.error?.code, 'P1902')
+  assert.equal((await readProduct(owner.supabase, id)).unit, product.unit)
+})

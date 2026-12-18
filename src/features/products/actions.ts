@@ -16,6 +16,24 @@ export type ProductActionResult =
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
 
+const stockSubmission = z.object({
+  householdId: rowId,
+  productId: rowId,
+  unit: stockUnit,
+  requestId: z.uuid(),
+  version: z.string().regex(/^\d+$/),
+})
+
+function parseStockSubmission(formData: FormData) {
+  return stockSubmission.safeParse({
+    householdId: formData.get('householdId'),
+    productId: formData.get('productId'),
+    unit: formData.get('unit'),
+    requestId: formData.get('requestId'),
+    version: formData.get('version'),
+  })
+}
+
 function rejected(message: string): ProductActionResult {
   return { status: 'error', message }
 }
@@ -109,6 +127,9 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
           p_request_id: submission.requestId,
         })
 
+  if (error?.code === 'P1902') {
+    return { status: 'review', message: 'Restore this product before editing its settings.' }
+  }
   if (error?.code === 'P1701' || error?.code === 'P1702') {
     return rejected('The stock unit changed or was locked. Reload this product before saving.')
   }
@@ -152,53 +173,41 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     return sessionExpired
   }
 
-  const household = rowId.safeParse(formData.get('householdId'))
-  const product = rowId.safeParse(formData.get('productId'))
-  const unit = stockUnit.safeParse(formData.get('unit'))
-  const request = z.uuid().safeParse(formData.get('requestId'))
+  const submission = parseStockSubmission(formData)
   const movement = z.enum(['consume', 'restock', 'correction']).safeParse(formData.get('movement'))
-  const version = z.string().regex(/^\d+$/).safeParse(formData.get('version'))
-
-  if (
-    !household.success ||
-    !product.success ||
-    !unit.success ||
-    !request.success ||
-    !movement.success ||
-    !version.success
-  ) {
+  if (!submission.success || !movement.success) {
     return rejected('This stock request is unavailable. Reload the product and try again.')
   }
 
-  const amount = parseQuantity(formData.get('amount'), unit.data)
+  const { householdId, productId, unit, requestId, version } = submission.data
+  const amount = parseQuantity(formData.get('amount'), unit)
   if (!amount || (movement.data !== 'correction' && amount.thousandths === BigInt(0))) {
     const sign = movement.data === 'correction' ? 'a non-negative' : 'a positive'
-    const precision =
-      unit.data === 'each' ? 'whole number' : 'number with up to three decimal places'
+    const precision = unit === 'each' ? 'whole number' : 'number with up to three decimal places'
     return rejected(`Enter ${sign} ${precision}.`)
   }
 
   const supabase = await createClient()
   const { error, status } = await supabase.rpc('record_stock_movement', {
-    p_household_id: household.data,
-    p_product_id: product.data,
+    p_household_id: householdId,
+    p_product_id: productId,
     p_movement_type: movement.data,
     p_amount: amount.text,
-    p_expected_unit: unit.data,
-    p_expected_version: movement.data === 'correction' ? version.data : undefined,
-    p_request_id: request.data,
+    p_expected_unit: unit,
+    p_expected_version: movement.data === 'correction' ? version : undefined,
+    p_request_id: requestId,
   })
 
   if (error?.code === 'P1902') {
     return { status: 'review', message: 'Restore this product before recording stock.' }
   }
   if (error?.code === 'P1802') {
-    return rejected(`Only ${error.details} ${unit.data} remains. Enter a smaller amount.`)
+    return rejected(`Only ${error.details} ${unit} remains. Enter a smaller amount.`)
   }
   if (error?.code === 'P1803') {
     return {
       status: 'review',
-      message: `Stock changed to ${error.details} ${unit.data}. Review the current stock before submitting a correction.`,
+      message: `Stock changed to ${error.details} ${unit}. Review the current stock before submitting a correction.`,
     }
   }
   if (error?.code === 'P1702') {
@@ -222,30 +231,19 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
     return sessionExpired
   }
 
-  const household = rowId.safeParse(formData.get('householdId'))
-  const product = rowId.safeParse(formData.get('productId'))
-  const unit = stockUnit.safeParse(formData.get('unit'))
-  const request = z.uuid().safeParse(formData.get('requestId'))
+  const submission = parseStockSubmission(formData)
   const operation = z.enum(['archive', 'restore']).safeParse(formData.get('operation'))
-  const version = z.string().regex(/^\d+$/).safeParse(formData.get('version'))
-
-  if (
-    !household.success ||
-    !product.success ||
-    !unit.success ||
-    !request.success ||
-    !operation.success ||
-    !version.success
-  ) {
+  if (!submission.success || !operation.success) {
     return rejected('This product is unavailable. Reload the product and try again.')
   }
 
+  const { householdId, productId, unit, requestId, version } = submission.data
   const restoring = operation.data === 'restore'
-  const count = restoring ? parseQuantity(formData.get('count'), unit.data) : null
+  const count = restoring ? parseQuantity(formData.get('count'), unit) : null
 
   if (restoring && !count) {
     return rejected(
-      unit.data === 'each'
+      unit === 'each'
         ? 'Enter the current count as a whole number.'
         : 'Enter the current count using up to three decimal places.',
     )
@@ -253,12 +251,12 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
 
   const supabase = await createClient()
   const { error, status } = await supabase.rpc('change_product_archive', {
-    p_household_id: household.data,
-    p_product_id: product.data,
+    p_household_id: householdId,
+    p_product_id: productId,
     p_operation: operation.data,
-    p_expected_version: version.data,
-    p_expected_unit: unit.data,
-    p_request_id: request.data,
+    p_expected_version: version,
+    p_expected_unit: unit,
+    p_request_id: requestId,
     p_count: count?.text,
   })
 

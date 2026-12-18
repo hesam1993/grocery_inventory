@@ -153,3 +153,24 @@ begin
   return next_quantity::text;
 end;
 $$;
+
+create function private.reject_archived_product_settings_edit()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if old.archived_at is not null then
+    raise exception 'Restore the product before editing settings' using errcode = 'P1902';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke execute on function private.reject_archived_product_settings_edit()
+from public, anon, authenticated, service_role;
+
+create trigger products_reject_archived_settings_edit
+before update of name, category_id, unit, min_quantity, target_quantity on public.products
+for each row execute function private.reject_archived_product_settings_edit();
