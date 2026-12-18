@@ -6,11 +6,12 @@ import { login, type AuthState } from '../actions'
 
 const initialState: AuthState = { status: 'idle', message: '' }
 
-export function LoginForm() {
+export function LoginForm({ invitation }: { invitation?: string }) {
   const [state, formAction, pending] = useActionState(login, initialState)
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
+      {invitation && <input type="hidden" name="invitation" value={invitation} />}
       <label htmlFor="email">Email</label>
       <input
         id="email"

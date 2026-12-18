@@ -1,6 +1,8 @@
 'use server'
 import { createClient, signOutCurrentSession } from '@/src/lib/supabase/server'
+import { getInvitationToken, invitationPath } from '@/src/features/households/invitation-links'
 import { loginSchema, registerSchema } from './schemas'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 export type AuthState = {
@@ -32,7 +34,8 @@ export async function login(
         return invalidCredentials
     }
 
-    redirect('/')
+    const invitation = getInvitationToken(formData.get('invitation'))
+    redirect(invitation ? invitationPath(invitation) : '/')
 }
 
 export async function register(
@@ -54,6 +57,11 @@ export async function register(
     }
 
     const { name, email, password } = validated.data
+    const invitation = getInvitationToken(formData.get('invitation'))
+    const origin = invitation ? (await headers()).get('origin') : null
+    const emailRedirectTo = invitation && origin
+        ? URL.parse(invitationPath(invitation), origin)?.href
+        : undefined
 
     const supabase = await createClient()
 
@@ -62,6 +70,7 @@ export async function register(
         password,
         options: {
             data: { name },
+            emailRedirectTo,
         },
     })
 

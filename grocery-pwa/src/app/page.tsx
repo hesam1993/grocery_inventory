@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
+import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { createClient } from '@/src/lib/supabase/server'
 
 export default function HomePage() {
@@ -24,14 +25,17 @@ async function Dashboard() {
   }
 
   const supabase = await createClient()
-  const { data: household, error } = await supabase
-    .from('households')
-    .select('name')
+  const { data: membership, error } = await supabase
+    .from('members')
+    .select('role, households(name)')
+    .eq('user_id', claims.sub)
     .maybeSingle()
 
   if (error) {
     throw new Error('Unable to load your household', { cause: error })
   }
+
+  const household = membership?.households
 
   return (
     <>
@@ -46,11 +50,26 @@ async function Dashboard() {
             <h2 id="join-household" className="font-semibold">
               Join a household
             </h2>
-            <p className="text-sm">Joining by invitation is coming soon.</p>
+            <p className="text-sm">Open the invitation link shared by a household owner.</p>
           </section>
         </>
       )}
+      {membership?.role === 'owner' && <OwnerInvitations />}
       <LogoutButton />
     </>
   )
+}
+
+async function OwnerInvitations() {
+  const supabase = await createClient()
+  const { data: invitations, error } = await supabase
+    .from('household_invitations')
+    .select('id, expires_at')
+    .order('expires_at', { ascending: false })
+
+  if (error) {
+    return <p role="alert">Unable to load invitations. Reload the page to try again.</p>
+  }
+
+  return <HouseholdInvitations invitations={invitations} />
 }

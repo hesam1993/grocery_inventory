@@ -19,6 +19,26 @@ export type Database = {
                   Relationships: [
                     
                   ]
+                },"household_invitations": {
+                  Row: {
+                    "expires_at": string,"house_id": number,"id": string,"redeemed_at": string | null,"revoked_at": string | null,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "expires_at"?: string,"house_id": number,"id"?: string,"redeemed_at"?: string | null,"revoked_at"?: string | null,"token_hash": string
+                  }
+                  Update: {
+                    "expires_at"?: string,"house_id"?: number,"id"?: string,"redeemed_at"?: string | null,"revoked_at"?: string | null,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "household_invitations_house_id_fkey"
+      columns: ["house_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"households": {
                   Row: {
                     "id": number,"name": string
@@ -133,6 +153,20 @@ isOneToOne: false
           Functions: {
             "create_household":
 { Args: { "p_name": string }; Returns: undefined
+                           },
+"create_household_invitation":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "id": string,"token": string
+            }[]
+                           },
+"household_invitation_is_available":
+{ Args: { "p_token": string }; Returns: boolean
+                           },
+"redeem_household_invitation":
+{ Args: { "p_token": string }; Returns: string
+                           },
+"revoke_household_invitation":
+{ Args: { "p_invitation_id": string }; Returns: boolean
                            }
           }
           Enums: {

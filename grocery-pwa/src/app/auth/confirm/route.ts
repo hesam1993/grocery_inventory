@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 
+import { invitationFromConfirmation, invitationPath } from '@/src/features/households/invitation-links'
 import { createClient } from '@/src/lib/supabase/server'
 
 export async function GET(request: NextRequest) {
@@ -16,7 +17,8 @@ export async function GET(request: NextRequest) {
     })
 
     if (!error) {
-      destination = '/'
+      const invitation = invitationFromConfirmation(request.nextUrl.searchParams.get('redirect_to'))
+      destination = invitation ? invitationPath(invitation) : '/'
     }
   }
 

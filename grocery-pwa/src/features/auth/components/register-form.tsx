@@ -9,7 +9,7 @@ const initialState: AuthState = {
     message: '',
 }
 
-export function RegisterForm() {
+export function RegisterForm({ invitation }: { invitation?: string }) {
     const [state, formAction, pending] = useActionState(
         register,
         initialState,
@@ -17,6 +17,7 @@ export function RegisterForm() {
 
     return (
         <form action={formAction} className="flex flex-col gap-4">
+            {invitation && <input type="hidden" name="invitation" value={invitation} />}
             <label htmlFor="name">Name</label>
             <input
                 id="name"
