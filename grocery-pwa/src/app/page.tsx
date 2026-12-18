@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
@@ -58,7 +59,12 @@ async function Dashboard() {
           </section>
         </>
       )}
-      {household && <MemberList householdId={household.id} canManage={isOwner} />}
+      {household && (
+        <>
+          <Link href="/inventory" className="underline">Inventory</Link>
+          <MemberList householdId={household.id} canManage={isOwner} />
+        </>
+      )}
       {household && isOwner && (
         <>
           <RenameHouseholdForm id={household.id} name={household.name} />

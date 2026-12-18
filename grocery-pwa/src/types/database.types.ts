@@ -81,14 +81,14 @@ isOneToOne: true
                   ]
                 },"products": {
                   Row: {
-                    "category_id": number,"house_id": number,"id": number,"min_quantity": number,"name": string,"quantity": number,"target_quantity": number,"unit": string
+                    "category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": number,"house_id": number,"id"?: number,"min_quantity": number,"name": string,"quantity": number,"target_quantity": number,"unit": string
+                    "category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
                   }
                   Update: {
-                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number,"name"?: string,"quantity"?: number,"target_quantity"?: number,"unit"?: string
+                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
                   }
                   Relationships: [
                     {
@@ -175,6 +175,9 @@ isOneToOne: false
                            },
 "revoke_household_invitation":
 { Args: { "p_invitation_id": string }; Returns: boolean
+                           },
+"save_product":
+{ Args: { "p_category_id": number,"p_expected_unit"?: string,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_product_id"?: number,"p_replenish": boolean,"p_target"?: string,"p_unit": string }; Returns: number
                            }
           }
           Enums: {
