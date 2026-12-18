@@ -17,7 +17,7 @@ export function invitationDestination(token?: string) {
   return token ? invitationPath(token) : '/'
 }
 
-export function authPath(path: '/login' | '/register', token?: string) {
+export function authPath(path: '/login' | '/register' | '/resend-confirmation', token?: string) {
   return token ? `${path}?invitation=${token}` : path
 }
 

@@ -286,22 +286,24 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
       "template": {
         "confirmation": {
           "subject": "Confirm your My Pantry account",
           "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your My Pantry password",
+          "content_path": "./supabase/templates/recovery.html"
         }
       },
 
-      // Uncomment to customize notification email template
-      // "notification": {
-      //   "password_changed": {
-      //     "enabled": true,
-      //     "subject": "Your password has been changed",
-      //     "content_path": "./supabase/templates/password_changed_notification.html"
-      //   }
-      // },
+      "notification": {
+        "password_changed": {
+          "enabled": true,
+          "subject": "Your My Pantry password changed",
+          "content_path": "./supabase/templates/password-changed.html"
+        }
+      }
     },
 
     "sms": {

@@ -1,6 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useActionState } from 'react'
+
+import { authPath } from '@/src/features/households/invitation-links'
 
 import { register, type AuthState } from '../actions'
 
@@ -57,6 +60,11 @@ export function RegisterForm({ invitation }: { invitation?: string }) {
                 {pending ? 'Creating account...' : 'Create account'}
             </button>
 
+            {state.status === 'success' && (
+                <Link href={authPath('/resend-confirmation', invitation)} className="underline">
+                    Resend confirmation email
+                </Link>
+            )}
             {state.message && (
                 <p
                     aria-live="polite"

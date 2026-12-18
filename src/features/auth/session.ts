@@ -9,5 +9,8 @@ export async function getVerifiedClaims() {
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getClaims()
 
-  return !error && data?.claims?.sub ? data.claims : null
+  if (error || !data?.claims?.sub) return null
+
+  const { data: active } = await supabase.rpc('household_session_is_valid')
+  return active ? data.claims : null
 }

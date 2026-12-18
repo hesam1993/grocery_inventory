@@ -151,7 +151,13 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "change_household_membership":
+            "allow_account_email":
+{ Args: { "p_email": string,"p_kind": string }; Returns: boolean
+                           },
+"approve_signup_session":
+{ Args: { "p_session_id": string,"p_user_id": string }; Returns: undefined
+                           },
+"change_household_membership":
 { Args: { "p_change": string,"p_membership_id": number }; Returns: string
                            },
 "create_household":
@@ -167,6 +173,9 @@ isOneToOne: false
                            },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
+                           },
+"household_session_is_valid":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "list_household_members":
 { Args: { "p_household_id"?: number }; Returns: {
