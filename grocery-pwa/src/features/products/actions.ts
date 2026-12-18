@@ -14,15 +14,23 @@ const stockUnit = z.enum(stockUnits)
 
 function parseQuantity(value: FormDataEntryValue | null, unit: StockUnit) {
   const text = typeof value === 'string' ? value.trim() : ''
-  const format = unit === 'each' ? /^\d+$/ : /^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/
+  const parts = /^(\d+)(?:\.(\d+))?$|^\.(\d+)$/.exec(text)
 
-  if (!format.test(text)) {
+  if (!parts) {
     return null
   }
 
-  const [whole, fraction = ''] = text.split('.')
+  const whole = parts[1] ?? '0'
+  const fraction = (parts[2] ?? parts[3] ?? '').replace(/0+$/, '')
 
-  return { text, thousandths: BigInt(whole + fraction.padEnd(3, '0')) }
+  if (fraction.length > (unit === 'each' ? 0 : 3)) {
+    return null
+  }
+
+  return {
+    text: fraction ? `${whole}.${fraction}` : whole,
+    thousandths: BigInt(whole + fraction.padEnd(3, '0')),
+  }
 }
 
 export async function saveProduct(_message: string, formData: FormData): Promise<string> {

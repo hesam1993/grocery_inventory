@@ -100,26 +100,33 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
 
   const products = []
   const pageSize = 1000
+  let afterId: number | undefined
 
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
+  for (;;) {
+    const batch = supabase
       .from('products')
       .select('id, name, unit, quantity::text, categories(name)')
       .eq('house_id', householdId)
-      .order('name')
       .order('id')
-      .range(offset, offset + pageSize - 1)
+      .limit(pageSize)
+
+    const { data, error } = await (afterId === undefined ? batch : batch.gt('id', afterId))
 
     if (error) {
       return <p role="alert">Unable to load products. Reload the page to try again.</p>
     }
 
-    products.push(...data)
+    const lastProduct = data.at(-1)
 
-    if (data.length < pageSize) {
+    if (!lastProduct) {
       break
     }
+
+    products.push(...data)
+    afterId = lastProduct.id
   }
+
+  products.sort((left, right) => left.name.localeCompare(right.name) || left.id - right.id)
 
   return (
     <>

@@ -24,6 +24,8 @@ Open [localhost:3000](http://localhost:3000).
 
 The product inventory migration installs the shared, read-only category catalog in every environment. It includes common grocery categories and **Other**. Existing categories are kept, and a separate seed file is unnecessary for product setup.
 
+Before upgrading a database with imported products, check that their stock units and quantities match the supported rules. Use whole quantities for **each** and up to three decimal places for **g**, **kg**, **mL**, and **L**. Resolve incompatible values against the source records before applying the migration.
+
 ## Checks
 
 Run these commands from `grocery-pwa`.
