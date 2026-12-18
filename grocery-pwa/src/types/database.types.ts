@@ -54,7 +54,7 @@ isOneToOne: false
     },{
       foreignKeyName: "members_user_id_fkey"
       columns: ["user_id"]
-isOneToOne: false
+isOneToOne: true
       referencedRelation: "users"
       referencedColumns: ["id"]
     }
@@ -131,7 +131,9 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "create_household":
+{ Args: { "p_name": string }; Returns: undefined
+                           }
           }
           Enums: {
             [_ in never]: never
