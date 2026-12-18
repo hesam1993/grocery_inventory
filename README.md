@@ -9,7 +9,6 @@ Use Node.js 22.13 or later in the Node 22 series, or Node.js 24 LTS. Start Docke
 Run the following from the repository root.
 
 ```sh
-cd grocery-pwa
 npm ci
 npx supabase start
 ```
@@ -28,8 +27,6 @@ Before upgrading a database with imported products, check that their stock units
 
 ## Checks
 
-Run these commands from `grocery-pwa`.
-
 ```sh
 npm run lint
 npm run typecheck
@@ -38,8 +35,8 @@ npm run build
 
 ## Repository layout
 
-- `grocery-pwa/src/app/` contains routes, layouts, and route handlers.
-- `grocery-pwa/src/features/` contains feature components and actions.
-- `grocery-pwa/src/lib/` and `grocery-pwa/src/types/` contain shared tooling and types.
-- `grocery-pwa/public/` contains static assets.
-- `grocery-pwa/supabase/` contains local Supabase configuration and versioned SQL migrations.
+- `src/app/` contains routes, layouts, and route handlers.
+- `src/features/` contains feature components and actions.
+- `src/lib/` and `src/types/` contain shared tooling and types.
+- `public/` contains static assets.
+- `supabase/` contains local Supabase configuration and versioned SQL migrations.
