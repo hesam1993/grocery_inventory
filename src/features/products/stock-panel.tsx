@@ -19,10 +19,12 @@ const dateTime = new Intl.DateTimeFormat('en', {
 
 export async function StockPanel({
   householdId,
+  actorId,
   productId,
   before,
 }: {
   householdId: number
+  actorId: string
   productId: number
   before?: number
 }) {
@@ -59,6 +61,7 @@ export async function StockPanel({
       <StockForm
         key={product.id}
         householdId={householdId}
+        actorId={actorId}
         productId={product.id}
         unit={product.unit}
         version={product.stock_version}

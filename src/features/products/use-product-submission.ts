@@ -24,7 +24,7 @@ export function useProductSubmission(
         }
       }
 
-      if (result.status !== 'unconfirmed') {
+      if (result.status !== 'unconfirmed' && result.status !== 'session-expired') {
         request.current = null
       }
       if (result.status === 'saved') {
@@ -48,5 +48,6 @@ export function useProductSubmission(
     dispatch(request.current)
   }
 
-  return { action, result, pending: pending || result.status === 'saved' }
+  const retry = result.status === 'unconfirmed' || result.status === 'session-expired'
+  return { action, result, retry, pending: pending || result.status === 'saved' }
 }

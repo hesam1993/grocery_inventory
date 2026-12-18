@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useActionState, useState } from 'react'
 
-import { saveProduct } from './actions'
+import { editProduct, saveProduct } from './actions'
 import { stockUnits } from './stock-units'
 import { useProductSubmission } from './use-product-submission'
 
@@ -21,14 +21,21 @@ export type ProductSettings = {
 
 export function ProductForm({
   householdId,
+  actorId,
   categories,
   product,
 }: {
   householdId: number
+  actorId: string
   categories: Category[]
   product?: ProductSettings
 }) {
-  const { action, result, pending } = useProductSubmission(saveProduct, '/inventory')
+  const creation = useProductSubmission(saveProduct, '/inventory')
+  const [editResult, editAction, editPending] = useActionState(editProduct, { status: 'idle' })
+  const { action, result, pending, retry } = product
+    ? { action: editAction, result: editResult, pending: editPending, retry: false }
+    : creation
+  const review = result.status === 'review'
   const [name, setName] = useState(product?.name ?? '')
   const [category, setCategory] = useState(product?.category_id.toString() ?? '')
   const [unit, setUnit] = useState(product?.unit ?? 'each')
@@ -39,8 +46,9 @@ export function ProductForm({
 
   return (
     <form action={action} className="space-y-4">
-      <fieldset disabled={pending || result.status === 'unconfirmed'} className="space-y-4">
+      <fieldset disabled={pending || review || retry} className="space-y-4">
         <input type="hidden" name="householdId" value={householdId} />
+        <input type="hidden" name="actorId" value={actorId} />
         {product && (
           <>
             <input type="hidden" name="productId" value={product.id} />
@@ -158,14 +166,24 @@ export function ProductForm({
         )}
       </fieldset>
       {'message' in result && <p role="alert">{result.message}</p>}
+      {result.status === 'session-expired' && (
+        <a href="/login" target="_blank" rel="noopener" className="underline">
+          Sign in in a new tab
+        </a>
+      )}
       <div className="flex items-center gap-4">
         <button
           type="submit"
           className="rounded-md bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
-          disabled={pending}
+          disabled={pending || review}
         >
-          {pending ? 'Saving…' : result.status === 'unconfirmed' ? 'Retry save' : 'Save product'}
+          {pending ? 'Saving…' : retry ? 'Retry save' : 'Save product'}
         </button>
+        {review && (
+          <button type="button" className="underline" onClick={() => window.location.reload()}>
+            Review product
+          </button>
+        )}
         <Link className="underline" href="/inventory">
           Cancel
         </Link>

@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
@@ -9,7 +10,8 @@ import { createClient } from '@/src/lib/supabase/server'
 import { parseQuantity, stockUnits } from './stock-units'
 
 export type ProductActionResult =
-  { status: 'idle' | 'saved' } | { status: 'error' | 'review' | 'unconfirmed'; message: string }
+  | { status: 'idle' | 'saved' }
+  | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
@@ -23,24 +25,33 @@ const unconfirmed: ProductActionResult = {
   message: 'We could not confirm the save. Retry to check the same request.',
 }
 
+async function matchesSession(formData: FormData) {
+  const claims = await getVerifiedClaims()
+  return claims && claims.sub === formData.get('actorId')
+}
+
+const sessionExpired: ProductActionResult = {
+  status: 'session-expired',
+  message: 'Sign in with the account that opened this form, then retry here.',
+}
+
 export async function saveProduct(formData: FormData): Promise<ProductActionResult> {
-  if (!(await getVerifiedClaims())) {
-    return rejected('Your session ended. Sign in again before saving.')
+  if (!(await matchesSession(formData))) {
+    return sessionExpired
   }
 
   const household = rowId.safeParse(formData.get('householdId'))
   const name = z.string().trim().min(1).safeParse(formData.get('name'))
   const category = rowId.safeParse(formData.get('category'))
   const unit = stockUnit.safeParse(formData.get('unit'))
-  const product = formData.has('productId') ? rowId.safeParse(formData.get('productId')) : null
-  const expectedUnit = stockUnit.safeParse(formData.get('expectedUnit'))
-  const request = z.uuid().safeParse(formData.get('requestId'))
+  const productId = rowId.safeParse(formData.get('productId')).data
+  const expectedUnit = stockUnit.safeParse(formData.get('expectedUnit')).data
+  const requestId = z.uuid().safeParse(formData.get('requestId')).data
+  const submission = formData.has('productId')
+    ? productId && expectedUnit && { productId, expectedUnit }
+    : requestId && { requestId }
 
-  if (
-    !household.success ||
-    !request.success ||
-    (product && (!product.success || !expectedUnit.success))
-  ) {
+  if (!household.success || !submission) {
     return rejected('This product is unavailable.')
   }
   if (!name.success) {
@@ -85,17 +96,18 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
     p_target: target?.text,
   }
   const supabase = await createClient()
-  const { error, status } = product
-    ? await supabase.rpc('save_product', {
-        ...settings,
-        p_product_id: product.data,
-        p_expected_unit: expectedUnit.data,
-      })
-    : await supabase.rpc('create_product_with_stock', {
-        ...settings,
-        p_opening_quantity: opening.text,
-        p_request_id: request.data,
-      })
+  const { error, status } =
+    'productId' in submission
+      ? await supabase.rpc('save_product', {
+          ...settings,
+          p_product_id: submission.productId,
+          p_expected_unit: submission.expectedUnit,
+        })
+      : await supabase.rpc('create_product_with_stock', {
+          ...settings,
+          p_opening_quantity: opening.text,
+          p_request_id: submission.requestId,
+        })
 
   if (error?.code === 'P1701' || error?.code === 'P1702') {
     return rejected('The stock unit changed or was locked. Reload this product before saving.')
@@ -113,9 +125,31 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   return { status: 'saved' }
 }
 
+export async function editProduct(
+  _previous: ProductActionResult,
+  formData: FormData,
+): Promise<ProductActionResult> {
+  if (!formData.has('productId')) {
+    return rejected('This product is unavailable.')
+  }
+
+  const result = await saveProduct(formData)
+  if (result.status === 'saved') {
+    redirect('/inventory')
+  }
+  if (result.status === 'unconfirmed') {
+    return {
+      status: 'review',
+      message:
+        'We could not confirm the edit. Reload the product and review its settings before saving again.',
+    }
+  }
+  return result
+}
+
 export async function changeStock(formData: FormData): Promise<ProductActionResult> {
-  if (!(await getVerifiedClaims())) {
-    return rejected('Your session ended. Sign in again before saving.')
+  if (!(await matchesSession(formData))) {
+    return sessionExpired
   }
 
   const household = rowId.safeParse(formData.get('householdId'))

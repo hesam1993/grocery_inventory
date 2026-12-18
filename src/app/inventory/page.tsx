@@ -58,7 +58,12 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
           Back to inventory
         </Link>
         {id?.success ? (
-          <StockPanel householdId={householdId} productId={id.data} before={before?.data} />
+          <StockPanel
+            actorId={claims.sub}
+            householdId={householdId}
+            productId={id.data}
+            before={before?.data}
+          />
         ) : (
           <p role="alert">This product is unavailable.</p>
         )}
@@ -109,6 +114,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
         <ProductForm
           key={product?.id ?? 'new'}
           householdId={householdId}
+          actorId={claims.sub}
           categories={categories}
           product={product}
         />
