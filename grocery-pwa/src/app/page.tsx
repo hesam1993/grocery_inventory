@@ -5,6 +5,8 @@ import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
+import { HouseholdMembers } from '@/src/features/households/components/household-members'
+import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { createClient } from '@/src/lib/supabase/server'
 
 export default function HomePage() {
@@ -27,7 +29,7 @@ async function Dashboard() {
   const supabase = await createClient()
   const { data: membership, error } = await supabase
     .from('members')
-    .select('role, households(name)')
+    .select('role, households(id, name)')
     .eq('user_id', claims.sub)
     .maybeSingle()
 
@@ -36,6 +38,7 @@ async function Dashboard() {
   }
 
   const household = membership?.households
+  const isOwner = membership?.role === 'owner'
 
   return (
     <>
@@ -54,10 +57,27 @@ async function Dashboard() {
           </section>
         </>
       )}
-      {membership?.role === 'owner' && <OwnerInvitations />}
+      {household && <MemberList canManage={isOwner} />}
+      {household && isOwner && (
+        <>
+          <RenameHouseholdForm id={household.id} name={household.name} />
+          <OwnerInvitations />
+        </>
+      )}
       <LogoutButton />
     </>
   )
+}
+
+async function MemberList({ canManage }: { canManage: boolean }) {
+  const supabase = await createClient()
+  const { data: members, error } = await supabase.rpc('list_household_members')
+
+  if (error) {
+    return <p role="alert">Unable to load household members. Reload the page to try again.</p>
+  }
+
+  return <HouseholdMembers members={members} canManage={canManage} />
 }
 
 async function OwnerInvitations() {

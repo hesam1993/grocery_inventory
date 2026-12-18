@@ -151,7 +151,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "create_household":
+            "change_household_membership":
+{ Args: { "p_change": string,"p_membership_id": number }; Returns: string
+                           },
+"create_household":
 { Args: { "p_name": string }; Returns: undefined
                            },
 "create_household_invitation":
@@ -161,6 +164,11 @@ isOneToOne: false
                            },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
+                           },
+"list_household_members":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "is_self": boolean,"membership_id": number,"name": string,"role": string
+            }[]
                            },
 "redeem_household_invitation":
 { Args: { "p_token": string }; Returns: string
