@@ -78,16 +78,21 @@ export async function register(
     }
 }
 
-export async function logout() {
-  const supabase = await createClient();
+export async function logout(): Promise<AuthState> {
+    // Supabase clears the local session before the revocation request finishes.
+    // Keep the browser's session cookie until revocation succeeds.
+    const cookieWrites: (() => void)[] = []
+    const supabase = await createClient((write) => cookieWrites.push(write))
 
-  const { error } = await supabase.auth.signOut({
-    scope: "local",
-  });
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
 
-  if (error) {
-    throw new Error(error.message);
-  }
+    if (error) {
+        return {
+            status: 'error',
+            message: 'Unable to sign out. Please try again.',
+        }
+    }
 
-  redirect("/login");
+    cookieWrites.forEach((write) => write())
+    redirect('/login')
 }

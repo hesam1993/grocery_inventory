@@ -5,7 +5,9 @@ import { cookies } from 'next/headers'
 import type { Database } from '@/src/types/database.types'
 import { supabaseConfig } from './config'
 
-export async function createClient() {
+export async function createClient(
+  applyCookieWrite: (write: () => void) => void = (write) => write(),
+) {
   const cookieStore = await cookies()
 
   return createServerClient<Database>(
@@ -17,14 +19,16 @@ export async function createClient() {
           return cookieStore.getAll()
         },
         setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) => {
-              cookieStore.set(name, value, options)
-            })
-          } catch {
-            // Server Components cannot write cookies.
-            // Session refresh will be handled by the Proxy.
-          }
+          applyCookieWrite(() => {
+            try {
+              cookiesToSet.forEach(({ name, value, options }) => {
+                cookieStore.set(name, value, options)
+              })
+            } catch {
+              // Server Components cannot write cookies.
+              // Session refresh will be handled by the Proxy.
+            }
+          })
         },
       },
     },
