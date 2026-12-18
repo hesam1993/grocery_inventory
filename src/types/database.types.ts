@@ -81,14 +81,14 @@ isOneToOne: true
                   ]
                 },"products": {
                   Row: {
-                    "category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
+                    "category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"stock_version": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
+                    "category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
                   }
                   Update: {
-                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
+                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
                   }
                   Relationships: [
                     {
@@ -107,14 +107,14 @@ isOneToOne: false
                   ]
                 },"stock_history": {
                   Row: {
-                    "created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id": string | null
+                    "actor_name": string | null,"created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -162,6 +162,9 @@ isOneToOne: false
               "id": string,"token": string
             }[]
                            },
+"create_product_with_stock":
+{ Args: { "p_category_id": number,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_opening_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
                            },
@@ -169,6 +172,9 @@ isOneToOne: false
 { Args: { "p_household_id"?: number }; Returns: {
               "is_self": boolean,"membership_id": number,"name": string,"role": string
             }[]
+                           },
+"record_stock_movement":
+{ Args: { "p_amount": string,"p_expected_unit": string,"p_expected_version"?: string,"p_household_id": number,"p_movement_type": string,"p_product_id": number,"p_request_id": string }; Returns: string
                            },
 "redeem_household_invitation":
 { Args: { "p_token": string }; Returns: string

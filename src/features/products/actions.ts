@@ -1,41 +1,31 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { createClient } from '@/src/lib/supabase/server'
 
-import { stockUnits, type StockUnit } from './stock-units'
+import { parseQuantity, stockUnits } from './stock-units'
+
+export type ProductActionResult =
+  { status: 'idle' | 'saved' } | { status: 'error' | 'review' | 'unconfirmed'; message: string }
 
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
 
-function parseQuantity(value: FormDataEntryValue | null, unit: StockUnit) {
-  const text = typeof value === 'string' ? value.trim() : ''
-  const parts = /^(\d+)(?:\.(\d+))?$|^\.(\d+)$/.exec(text)
-
-  if (!parts) {
-    return null
-  }
-
-  const whole = parts[1] ?? '0'
-  const fraction = (parts[2] ?? parts[3] ?? '').replace(/0+$/, '')
-
-  if (fraction.length > (unit === 'each' ? 0 : 3)) {
-    return null
-  }
-
-  return {
-    text: fraction ? `${whole}.${fraction}` : whole,
-    thousandths: BigInt(whole + fraction.padEnd(3, '0')),
-  }
+function rejected(message: string): ProductActionResult {
+  return { status: 'error', message }
 }
 
-export async function saveProduct(_message: string, formData: FormData): Promise<string> {
+const unconfirmed: ProductActionResult = {
+  status: 'unconfirmed',
+  message: 'We could not confirm the save. Retry to check the same request.',
+}
+
+export async function saveProduct(formData: FormData): Promise<ProductActionResult> {
   if (!(await getVerifiedClaims())) {
-    redirect('/login')
+    return rejected('Your session ended. Sign in again before saving.')
   }
 
   const household = rowId.safeParse(formData.get('householdId'))
@@ -44,15 +34,20 @@ export async function saveProduct(_message: string, formData: FormData): Promise
   const unit = stockUnit.safeParse(formData.get('unit'))
   const product = formData.has('productId') ? rowId.safeParse(formData.get('productId')) : null
   const expectedUnit = stockUnit.safeParse(formData.get('expectedUnit'))
+  const request = z.uuid().safeParse(formData.get('requestId'))
 
-  if (!household.success || (product && (!product.success || !expectedUnit.success))) {
-    return 'This product is unavailable.'
+  if (
+    !household.success ||
+    !request.success ||
+    (product && (!product.success || !expectedUnit.success))
+  ) {
+    return rejected('This product is unavailable.')
   }
   if (!name.success) {
-    return 'Enter a product name.'
+    return rejected('Enter a product name.')
   }
   if (!category.success || !unit.success) {
-    return 'Select a category and stock unit.'
+    return rejected('Select a category and stock unit.')
   }
 
   const replenish = formData.has('replenish')
@@ -60,16 +55,27 @@ export async function saveProduct(_message: string, formData: FormData): Promise
   const target = replenish ? parseQuantity(formData.get('target'), unit.data) : null
 
   if (replenish && (!minimum || !target)) {
-    return unit.data === 'each'
-      ? 'Enter a minimum and target using whole numbers.'
-      : 'Enter a minimum and target using up to three decimal places.'
+    return rejected(
+      unit.data === 'each'
+        ? 'Enter a minimum and target using whole numbers.'
+        : 'Enter a minimum and target using up to three decimal places.',
+    )
   }
   if (minimum && target && target.thousandths <= minimum.thousandths) {
-    return 'The target must be greater than the minimum.'
+    return rejected('The target must be greater than the minimum.')
   }
 
-  const supabase = await createClient()
-  const { error } = await supabase.rpc('save_product', {
+  const openingAmount = formData.get('openingQuantity')
+  const opening = parseQuantity(openingAmount || '0', unit.data)
+  if (!opening) {
+    return rejected(
+      unit.data === 'each'
+        ? 'Enter opening stock as a whole number.'
+        : 'Enter opening stock using up to three decimal places.',
+    )
+  }
+
+  const settings = {
     p_household_id: household.data,
     p_name: name.data,
     p_category_id: category.data,
@@ -77,20 +83,99 @@ export async function saveProduct(_message: string, formData: FormData): Promise
     p_replenish: replenish,
     p_minimum: minimum?.text,
     p_target: target?.text,
-    p_product_id: product?.data,
-    p_expected_unit: expectedUnit.data,
-  })
+  }
+  const supabase = await createClient()
+  const { error, status } = product
+    ? await supabase.rpc('save_product', {
+        ...settings,
+        p_product_id: product.data,
+        p_expected_unit: expectedUnit.data,
+      })
+    : await supabase.rpc('create_product_with_stock', {
+        ...settings,
+        p_opening_quantity: opening.text,
+        p_request_id: request.data,
+      })
 
   if (error?.code === 'P1701' || error?.code === 'P1702') {
-    return 'The stock unit changed or was locked. Reload this product before saving.'
+    return rejected('The stock unit changed or was locked. Reload this product before saving.')
   }
   if (error?.code === '42501') {
-    return 'This product is unavailable.'
+    return rejected('This product is unavailable.')
   }
   if (error) {
-    return 'Unable to save the product. Check the settings and try again.'
+    return status === 0 || status >= 500
+      ? unconfirmed
+      : rejected('Unable to save the product. Check the settings and try again.')
   }
 
   revalidatePath('/inventory')
-  redirect('/inventory')
+  return { status: 'saved' }
+}
+
+export async function changeStock(formData: FormData): Promise<ProductActionResult> {
+  if (!(await getVerifiedClaims())) {
+    return rejected('Your session ended. Sign in again before saving.')
+  }
+
+  const household = rowId.safeParse(formData.get('householdId'))
+  const product = rowId.safeParse(formData.get('productId'))
+  const unit = stockUnit.safeParse(formData.get('unit'))
+  const request = z.uuid().safeParse(formData.get('requestId'))
+  const movement = z.enum(['consume', 'restock', 'correction']).safeParse(formData.get('movement'))
+  const version = z.string().regex(/^\d+$/).safeParse(formData.get('version'))
+
+  if (
+    !household.success ||
+    !product.success ||
+    !unit.success ||
+    !request.success ||
+    !movement.success ||
+    !version.success
+  ) {
+    return rejected('This stock request is unavailable. Reload the product and try again.')
+  }
+
+  const amount = parseQuantity(formData.get('amount'), unit.data)
+  if (!amount || (movement.data !== 'correction' && amount.thousandths === BigInt(0))) {
+    const sign = movement.data === 'correction' ? 'a non-negative' : 'a positive'
+    const precision =
+      unit.data === 'each' ? 'whole number' : 'number with up to three decimal places'
+    return rejected(`Enter ${sign} ${precision}.`)
+  }
+
+  const supabase = await createClient()
+  const { error, status } = await supabase.rpc('record_stock_movement', {
+    p_household_id: household.data,
+    p_product_id: product.data,
+    p_movement_type: movement.data,
+    p_amount: amount.text,
+    p_expected_unit: unit.data,
+    p_expected_version: movement.data === 'correction' ? version.data : undefined,
+    p_request_id: request.data,
+  })
+
+  if (error?.code === 'P1802') {
+    return rejected(`Only ${error.details} ${unit.data} remains. Enter a smaller amount.`)
+  }
+  if (error?.code === 'P1803') {
+    return {
+      status: 'review',
+      message: `Stock changed to ${error.details} ${unit.data}. Review the current stock before submitting a correction.`,
+    }
+  }
+  if (error?.code === 'P1702') {
+    return {
+      status: 'review',
+      message: 'The stock unit changed. Review the product before saving.',
+    }
+  }
+  if (error) {
+    return status === 0 || status >= 500
+      ? unconfirmed
+      : rejected('Unable to record stock. Check the amount and try again.')
+  }
+
+  revalidatePath('/inventory')
+  return { status: 'saved' }
 }

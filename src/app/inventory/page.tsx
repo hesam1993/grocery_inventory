@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
+import { StockPanel } from '@/src/features/products/stock-panel'
 import { createClient } from '@/src/lib/supabase/server'
 
 const productSettings =
@@ -47,6 +48,23 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
 
   const householdId = membership.house_id
   const params = await searchParams
+
+  if (params.stock !== undefined) {
+    const id = typeof params.stock === 'string' ? productId.safeParse(params.stock) : null
+    const before = typeof params.before === 'string' ? productId.safeParse(params.before) : null
+    return (
+      <>
+        <Link href="/inventory" className="underline">
+          Back to inventory
+        </Link>
+        {id?.success ? (
+          <StockPanel householdId={householdId} productId={id.data} before={before?.data} />
+        ) : (
+          <p role="alert">This product is unavailable.</p>
+        )}
+      </>
+    )
+  }
 
   if (params.add === '1' || params.edit !== undefined) {
     let product: ProductSettings | undefined
@@ -150,6 +168,13 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
                 <p>
                   {product.quantity} {product.unit}
                 </p>
+                <Link
+                  href={`/inventory?stock=${product.id}`}
+                  aria-label={`Manage stock for ${product.name}`}
+                  className="underline"
+                >
+                  Stock
+                </Link>
                 <Link
                   href={`/inventory?edit=${product.id}`}
                   aria-label={`Edit ${product.name}`}
