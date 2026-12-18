@@ -14,7 +14,6 @@ export function CreateHouseholdForm() {
         id="household-name"
         name="name"
         required
-        maxLength={100}
         className="rounded-md border p-2"
       />
       <button

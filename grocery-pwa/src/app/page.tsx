@@ -42,7 +42,12 @@ async function Dashboard() {
       {!household && (
         <>
           <CreateHouseholdForm />
-          <p className="text-sm">Joining by invitation is coming soon.</p>
+          <section aria-labelledby="join-household">
+            <h2 id="join-household" className="font-semibold">
+              Join a household
+            </h2>
+            <p className="text-sm">Joining by invitation is coming soon.</p>
+          </section>
         </>
       )}
       <LogoutButton />
