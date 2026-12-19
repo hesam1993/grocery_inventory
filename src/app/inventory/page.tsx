@@ -1,12 +1,10 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
-import { getVerifiedClaims } from '@/src/features/auth/session'
+import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
 import { StockPanel } from '@/src/features/products/stock-panel'
-import { createClient } from '@/src/lib/supabase/server'
 
 const productSettings =
   'id, name, category_id, unit, unit_locked, min_quantity::text, target_quantity::text'
@@ -26,27 +24,12 @@ export default function InventoryPage({ searchParams }: PageProps<'/inventory'>)
 }
 
 async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'searchParams'>) {
-  const claims = await getVerifiedClaims()
-
-  if (!claims) {
-    redirect('/login')
-  }
-
-  const supabase = await createClient()
-  const { data: membership, error } = await supabase
-    .from('members')
-    .select('house_id')
-    .eq('user_id', claims.sub)
-    .maybeSingle()
-
-  if (error) {
+  const membership = await requireMembership()
+  if (!membership) {
     return <p role="alert">Unable to load your inventory. Reload the page to try again.</p>
   }
-  if (!membership) {
-    redirect('/')
-  }
 
-  const householdId = membership.house_id
+  const { supabase, householdId, actorId } = membership
   const params = await searchParams
 
   if (params.stock !== undefined) {
@@ -64,7 +47,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
     }
     return (
       <StockPanel
-        actorId={claims.sub}
+        actorId={actorId}
         householdId={householdId}
         productId={id.data}
         before={before?.data}
@@ -116,7 +99,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
         <ProductForm
           key={product?.id ?? 'new'}
           householdId={householdId}
-          actorId={claims.sub}
+          actorId={actorId}
           categories={categories}
           product={product}
         />

@@ -53,7 +53,7 @@ const sessionExpired: ProductActionResult = {
   message: 'Sign in with the account that opened this form, then retry here.',
 }
 
-function revalidateInventory() {
+function revalidateProductViews() {
   revalidatePath('/inventory')
   revalidatePath('/shopping-list')
   revalidatePath('/')
@@ -148,7 +148,7 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
       : rejected('Unable to save the product. Check the settings and try again.')
   }
 
-  revalidateInventory()
+  revalidateProductViews()
   return { status: 'saved' }
 }
 
@@ -228,7 +228,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
       : rejected('Unable to record stock. Check the amount and try again.')
   }
 
-  revalidateInventory()
+  revalidateProductViews()
   return { status: 'saved' }
 }
 
@@ -281,6 +281,6 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
       : rejected(restoring ? 'Unable to restore the product.' : 'Unable to archive the product.')
   }
 
-  revalidateInventory()
+  revalidateProductViews()
   return { status: 'saved' }
 }

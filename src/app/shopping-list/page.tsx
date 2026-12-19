@@ -1,18 +1,14 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { Suspense } from "react";
-import { z } from "zod";
+import Link from 'next/link'
+import { Suspense } from 'react'
+import { z } from 'zod'
 
-import { getVerifiedClaims } from "@/src/features/auth/session";
-import { StockForm } from "@/src/features/products/stock-form";
-import { createClient } from "@/src/lib/supabase/server";
-import type { Database } from "@/src/types/database.types";
+import { requireMembership } from '@/src/features/households/require-membership'
+import { StockForm } from '@/src/features/products/stock-form'
+import type { Database } from '@/src/types/database.types'
 
-const productId = z.coerce.number().int().positive();
+const productId = z.coerce.number().int().positive()
 
-export default function ShoppingListPage({
-  searchParams,
-}: PageProps<"/shopping-list">) {
+export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
     <main className="mx-auto max-w-lg space-y-4 p-6">
       <Link href="/" className="underline">
@@ -22,51 +18,28 @@ export default function ShoppingListPage({
         <ShoppingList searchParams={searchParams} />
       </Suspense>
     </main>
-  );
+  )
 }
 
-async function ShoppingList({
-  searchParams,
-}: Pick<PageProps<"/shopping-list">, "searchParams">) {
-  const claims = await getVerifiedClaims();
-
-  if (!claims) {
-    redirect("/login");
-  }
-
-  const supabase = await createClient();
-  const { data: membership, error } = await supabase
-    .from("members")
-    .select("house_id")
-    .eq("user_id", claims.sub)
-    .maybeSingle();
-
-  if (error) {
-    return (
-      <p role="alert">
-        Unable to load your shopping list. Reload the page to try again.
-      </p>
-    );
-  }
+async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 'searchParams'>) {
+  const membership = await requireMembership()
   if (!membership) {
-    redirect("/");
+    return <p role="alert">Unable to load your shopping list. Reload the page to try again.</p>
   }
-
-  const householdId = membership.house_id;
-  const { restock } = await searchParams;
+  const { supabase, householdId, actorId } = membership
+  const { restock } = await searchParams
 
   if (restock !== undefined) {
-    const id =
-      typeof restock === "string" ? productId.safeParse(restock) : null;
+    const id = typeof restock === 'string' ? productId.safeParse(restock) : null
     const { data: product, error } = id?.success
       ? await supabase
-          .from("products")
-          .select("id, name, unit, quantity::text, stock_version::text")
-          .eq("house_id", householdId)
-          .eq("id", id.data)
-          .is("archived_at", null)
+          .from('products')
+          .select('id, name, unit, quantity::text, stock_version::text')
+          .eq('house_id', householdId)
+          .eq('id', id.data)
+          .is('archived_at', null)
           .maybeSingle()
-      : { data: null, error: null };
+      : { data: null, error: null }
 
     return (
       <>
@@ -84,7 +57,7 @@ async function ShoppingList({
             <StockForm
               key={product.id}
               householdId={householdId}
-              actorId={claims.sub}
+              actorId={actorId}
               productId={product.id}
               unit={product.unit}
               version={product.stock_version}
@@ -93,34 +66,30 @@ async function ShoppingList({
           </>
         )}
       </>
-    );
+    )
   }
 
-  const products: Database["public"]["Views"]["shopping_list"]["Row"][] = [];
-  let afterId = 0;
+  const products: Database['public']['Views']['shopping_list']['Row'][] = []
+  let afterId = 0
 
   for (;;) {
     const { data, error } = await supabase
-      .from("shopping_list")
-      .select("*")
-      .eq("house_id", householdId)
-      .gt("id", afterId)
-      .order("id")
-      .limit(1000);
+      .from('shopping_list')
+      .select('*')
+      .eq('house_id', householdId)
+      .gt('id', afterId)
+      .order('id')
+      .limit(1000)
 
     if (error) {
-      return (
-        <p role="alert">
-          Unable to load your shopping list. Reload the page to try again.
-        </p>
-      );
+      return <p role="alert">Unable to load your shopping list. Reload the page to try again.</p>
     }
 
-    const lastProduct = data.at(-1);
-    if (!lastProduct) break;
+    const lastProduct = data.at(-1)
+    if (!lastProduct) break
 
-    products.push(...data);
-    afterId = lastProduct.id;
+    products.push(...data)
+    afterId = lastProduct.id
   }
 
   products.sort(
@@ -128,8 +97,8 @@ async function ShoppingList({
       left.category.localeCompare(right.category) ||
       left.name.localeCompare(right.name) ||
       left.id - right.id,
-  );
-  const categories = Map.groupBy(products, (product) => product.category);
+  )
+  const categories = Map.groupBy(products, (product) => product.category)
 
   return (
     <>
@@ -140,10 +109,7 @@ async function ShoppingList({
           <h2 className="text-lg font-semibold">{category}</h2>
           <ul className="divide-y border-y">
             {items.map((product) => (
-              <li
-                key={product.id}
-                className="flex items-center justify-between gap-4 py-3"
-              >
+              <li key={product.id} className="flex items-center justify-between gap-4 py-3">
                 <div>
                   <p className="font-medium">{product.name}</p>
                   {product.suggested_quantity === null ? (
@@ -167,5 +133,5 @@ async function ShoppingList({
         </section>
       ))}
     </>
-  );
+  )
 }
