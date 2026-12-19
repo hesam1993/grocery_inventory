@@ -61,7 +61,10 @@ async function Dashboard() {
       )}
       {household && (
         <>
-          <Link href="/inventory" className="underline">Inventory</Link>
+          <nav className="flex flex-wrap gap-4" aria-label="Household">
+            <Link href="/inventory" className="underline">Inventory</Link>
+            <ShoppingListLink householdId={household.id} />
+          </nav>
           <MemberList householdId={household.id} canManage={isOwner} />
         </>
       )}
@@ -73,6 +76,20 @@ async function Dashboard() {
       )}
       <LogoutButton />
     </>
+  )
+}
+
+async function ShoppingListLink({ householdId }: { householdId: number }) {
+  const supabase = await createClient()
+  const { count, error } = await supabase
+    .from('shopping_list')
+    .select('id', { count: 'exact', head: true })
+    .eq('house_id', householdId)
+
+  return (
+    <Link href="/shopping-list" className="underline">
+      {error || count === null ? 'Shopping list' : `Shopping list (${count})`}
+    </Link>
   )
 }
 

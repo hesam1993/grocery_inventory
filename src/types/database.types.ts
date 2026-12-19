@@ -124,6 +124,12 @@ isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "stock_history_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "shopping_list"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "stock_history_user_id_fkey"
       columns: ["user_id"]
 isOneToOne: false
@@ -148,7 +154,21 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "shopping_list": {
+                  Row: {
+                    "category": string,"house_id": number,"id": number,"name": string,"quantity": string | null,"suggested_quantity": string | null,"unit": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "products_house_id_fkey"
+      columns: ["house_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
             "allow_account_email":
