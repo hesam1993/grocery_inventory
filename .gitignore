@@ -8,6 +8,7 @@
 !/README.md
 docs/
 .scratch/
+.agents/
 supabase/snippets/
 *.code-workspace
 *.key
