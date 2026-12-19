@@ -1,9 +1,16 @@
 import 'server-only'
 
-import { isAuthSessionMissingError } from '@supabase/supabase-js'
+import { isAuthSessionMissingError, type PostgrestError } from '@supabase/supabase-js'
 import { io } from 'next/cache'
 
 import { createClient } from '@/src/lib/supabase/server'
+
+export function isRejectedSession(error: PostgrestError | null) {
+  return (
+    error?.code === 'PGRST301' ||
+    (error?.code === '42501' && error.message === 'A current sign-in is required')
+  )
+}
 
 export async function checkSession() {
   await io()
@@ -26,7 +33,7 @@ export async function checkSession() {
   if (!data?.claims?.sub) return { status: 'signed-out' } as const
 
   const { data: active, error: validationError } = await supabase.rpc('household_session_is_valid')
-  if (validationError?.code === '42501' || validationError?.code === 'PGRST301') {
+  if (isRejectedSession(validationError)) {
     return { status: 'signed-out' } as const
   }
   if (validationError) return { status: 'unavailable' } as const

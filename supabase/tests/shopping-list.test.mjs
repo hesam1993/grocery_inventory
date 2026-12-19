@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { createServerClient } from '@supabase/ssr'
-import { createClient } from '@supabase/supabase-js'
+
+import { confirmedSession } from './helpers/confirmed-session.mjs'
 
 const {
   SUPABASE_TEST_URL: url,
@@ -25,36 +25,12 @@ async function checked(request) {
 }
 
 async function person(name) {
-  const admin = createClient(url, adminKey, {
-    auth: { persistSession: false },
-  })
-  const email = `shopping-${randomUUID()}@example.com`
-  const password = randomUUID()
-  await checked(
-    admin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { name },
-    }),
-  )
-
-  const cookies = new Map()
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll: () => [...cookies.values()],
-      setAll: (updates) => {
-        for (const { name, value } of updates) cookies.set(name, { name, value })
-      },
-    },
-  })
-  await checked(supabase.auth.signInWithPassword({ email, password }))
+  const { supabase, cookie } = await confirmedSession({ url, key, adminKey }, name)
 
   return {
     supabase,
     async page(path) {
-      const cookie = [...cookies.values()].map(({ name, value }) => `${name}=${value}`).join('; ')
-      const response = await fetch(new URL(path, app), { headers: { cookie } })
+      const response = await fetch(new URL(path, app), { headers: { cookie: cookie() } })
       assert.equal(response.status, 200)
       const { pathname, search } = new URL(response.url)
       assert.equal(pathname + search, path)

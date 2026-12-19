@@ -21,15 +21,22 @@ export function HouseholdView({
   const content = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
   const current = useRef({ scope, version })
+  const [retained, setRetained] = useState({ scope, children })
   const [state, setState] = useState<RefreshState>({ status: 'idle' })
   const [pending, startTransition] = useTransition()
   const refreshed =
     state.status === 'refreshing' && state.previous !== version && state.scope === scope && !pending
   const visible = scope !== null && (state.status === 'idle' || refreshed)
 
+  // Keep the open form mounted, and hidden, if the route refresh cannot verify access.
+  if (scope !== null && (retained.scope !== scope || retained.children !== children)) {
+    setRetained({ scope, children })
+  }
+  if (refreshed) setState({ status: 'idle' })
+
   useLayoutEffect(() => {
-    current.current = { scope, version }
-  }, [scope, version])
+    current.current = { scope: scope ?? retained.scope, version }
+  }, [retained.scope, scope, version])
 
   const hide = useCallback((status: 'paused' | 'offline') => {
     request.current?.abort()
@@ -162,8 +169,8 @@ export function HouseholdView({
           )}
         </section>
       )}
-      <div key={scope} ref={content} hidden={!visible}>
-        {children}
+      <div key={retained.scope} ref={content} hidden={!visible}>
+        {retained.children}
       </div>
     </>
   )

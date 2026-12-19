@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { createServerClient } from '@supabase/ssr'
-import { createClient } from '@supabase/supabase-js'
+
+import { confirmedSession } from './helpers/confirmed-session.mjs'
 
 const {
   SUPABASE_TEST_URL: url,
@@ -26,31 +25,6 @@ async function checked(request) {
 
 function request(path, cookie) {
   return fetch(new URL(path, app), { headers: cookie ? { cookie } : {} })
-}
-
-async function person(name) {
-  const admin = createClient(url, adminKey, { auth: { persistSession: false } })
-  const email = `pwa-${randomUUID()}@example.com`
-  const password = randomUUID()
-  const { user } = await checked(
-    admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } }),
-  )
-  const cookies = new Map()
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll: () => [...cookies.values()],
-      setAll: (updates) => {
-        for (const { name, value } of updates) cookies.set(name, { name, value })
-      },
-    },
-  })
-  await checked(supabase.auth.signInWithPassword({ email, password }))
-
-  return {
-    supabase,
-    id: user.id,
-    cookie: () => [...cookies.values()].map(({ name, value }) => `${name}=${value}`).join('; '),
-  }
 }
 
 test('installation and offline fallback assets are available without signing in', async () => {
@@ -95,7 +69,11 @@ async function verify(cookie, status) {
 
 test('verification tracks current membership and rejects an old session without caching either result', async () => {
   assert.deepEqual(await verify(undefined, 401), { status: 'signed-out' })
-  const [owner, member] = await Promise.all([person('PWA Owner'), person('PWA Member')])
+  const config = { url, key, adminKey }
+  const [owner, member] = await Promise.all([
+    confirmedSession(config, 'PWA Owner'),
+    confirmedSession(config, 'PWA Member'),
+  ])
   const originalCookie = member.cookie()
   const onboarding = await verify(originalCookie, 200)
   assert.equal(onboarding.status, 'verified')

@@ -8,16 +8,19 @@ import { CreateHouseholdForm } from '@/src/features/households/components/create
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
+import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { createClient } from '@/src/lib/supabase/server'
 import type { Database } from '@/src/types/database.types'
 
 export default function HomePage() {
   return (
-    <main className="mx-auto max-w-lg space-y-4 p-6">
-      <Suspense fallback={<p>Loading your dashboard…</p>}>
-        <Dashboard />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p className="p-6">Loading your dashboard…</p>}>
+      <VerifiedHousehold>
+        <main className="mx-auto max-w-lg space-y-4 p-6">
+          <Dashboard />
+        </main>
+      </VerifiedHousehold>
+    </Suspense>
   )
 }
 

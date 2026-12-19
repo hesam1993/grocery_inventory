@@ -32,8 +32,8 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <footer className="mx-auto mt-auto w-full max-w-lg p-6 text-sm">
           <details className="space-y-2">
             <summary className="cursor-pointer">Installation help</summary>
-            <p>iPhone or iPad: in Safari, open Share and choose Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
-            <p>Android: open Chrome’s menu and choose Install or Add to Home screen.</p>
+            <p>On iPhone or iPad, open Share in Safari and choose Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
+            <p>On Android, open Chrome’s menu and choose Install or Add to Home screen.</p>
             <p>Desktop: choose the install icon in the address bar or find the install option in the Chrome or Edge menu.</p>
             <p>Open the installed app once while online to set up its offline screen.</p>
           </details>

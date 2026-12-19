@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
+import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { StockForm } from '@/src/features/products/stock-form'
 import type { Database } from '@/src/types/database.types'
@@ -10,14 +11,16 @@ const productId = z.coerce.number().int().positive()
 
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
-    <main className="mx-auto max-w-lg space-y-4 p-6">
-      <Link href="/" className="underline">
-        Household dashboard
-      </Link>
-      <Suspense fallback={<p>Loading shopping list…</p>}>
-        <ShoppingList searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
+      <VerifiedHousehold>
+        <main className="mx-auto max-w-lg space-y-4 p-6">
+          <Link href="/" className="underline">
+            Household dashboard
+          </Link>
+          <ShoppingList searchParams={searchParams} />
+        </main>
+      </VerifiedHousehold>
+    </Suspense>
   )
 }
 

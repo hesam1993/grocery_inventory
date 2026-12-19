@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
+import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
 import { StockPanel } from '@/src/features/products/stock-panel'
@@ -12,14 +13,16 @@ const productId = z.coerce.number().int().positive()
 
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
-    <main className="mx-auto max-w-lg space-y-4 p-6">
-      <Link href="/" className="underline">
-        Household dashboard
-      </Link>
-      <Suspense fallback={<p>Loading inventory…</p>}>
-        <Inventory searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p className="p-6">Loading inventory…</p>}>
+      <VerifiedHousehold>
+        <main className="mx-auto max-w-lg space-y-4 p-6">
+          <Link href="/" className="underline">
+            Household dashboard
+          </Link>
+          <Inventory searchParams={searchParams} />
+        </main>
+      </VerifiedHousehold>
+    </Suspense>
   )
 }
 
