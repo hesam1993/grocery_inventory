@@ -183,6 +183,9 @@ isOneToOne: false
 "change_product_archive":
 { Args: { "p_count"?: string,"p_expected_unit": string,"p_expected_version": string,"p_household_id": number,"p_operation": string,"p_product_id": number,"p_request_id": string }; Returns: string
                            },
+"claim_reminder_digest":
+{ Args: { "p_allowed_recipients"?: (string)[],"p_app_origin": string,"p_now"?: string,"p_sender": string }; Returns: Json
+                           },
 "consume_password_reset":
 { Args: { "p_token_hash": string }; Returns: {
               "email": string,"user_id": string
@@ -198,6 +201,9 @@ isOneToOne: false
                            },
 "create_product_with_stock":
 { Args: { "p_category_id": number,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_opening_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
+"finish_reminder_digest":
+{ Args: { "p_acceptance_uncertain"?: boolean,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_outcome": string,"p_provider_id"?: string,"p_result": string }; Returns: boolean
                            },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
@@ -216,11 +222,25 @@ isOneToOne: false
 "redeem_household_invitation":
 { Args: { "p_token": string }; Returns: string
                            },
+"reminder_settings":
+{ Args: { "p_membership_id": number }; Returns: {
+              "subscribed": boolean,"time_zone": string,"verified_email": string
+            }[]
+                           },
 "revoke_household_invitation":
 { Args: { "p_invitation_id": string }; Returns: boolean
                            },
 "save_product":
 { Args: { "p_category_id": number,"p_expected_unit"?: string,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_product_id"?: number,"p_replenish": boolean,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
+"set_reminder_consent":
+{ Args: { "p_enabled": boolean,"p_membership_id": number }; Returns: string
+                           },
+"set_reminder_time_zone":
+{ Args: { "p_membership_id": number,"p_time_zone": string }; Returns: string
+                           },
+"unsubscribe_reminder_digest":
+{ Args: { "p_consent_id": string }; Returns: undefined
                            }
           }
           Enums: {

@@ -9,6 +9,7 @@ import { HouseholdInvitations } from '@/src/features/households/components/house
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
+import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
 import type { Database } from '@/src/types/database.types'
 
@@ -54,12 +55,13 @@ async function Dashboard() {
           </section>
         </>
       )}
-      {household && (
+      {household && membership && (
         <>
           <nav className="flex flex-wrap gap-4" aria-label="Household">
             <Link href="/inventory" className="underline">Inventory</Link>
             <ShoppingListLink householdId={household.id} />
           </nav>
+          <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
           <MemberList householdId={household.id} canManage={isOwner} />
         </>
       )}

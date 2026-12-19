@@ -456,6 +456,13 @@
     }
   },
 
+  "functions": {
+    "reminder-digests": {
+      "verify_jwt": false,
+      "entrypoint": "./functions/reminder-digests/index.mjs"
+    }
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.

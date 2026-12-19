@@ -41,6 +41,31 @@ sign in again.
 In staging, verify a resent confirmation, a password reset opened in a different browser,
 and receipt of the password-change notice.
 
+## Low-stock digest setup
+
+Apply the reminder migrations and deploy the `reminder-digests` Edge Function to each
+Supabase project. The five-minute Cron job calls the function only when both Vault entries
+are present. Set `grocery_reminder_project_url` to that project's base URL and
+`grocery_reminder_cron_key` to the Supabase secret API key named `reminder-cron`.
+
+Set these Edge Function secrets in each project:
+
+- `REMINDER_ENVIRONMENT` with `staging` or `production`.
+- `REMINDER_APP_ORIGIN` with the HTTPS app origin for the same environment.
+- `REMINDER_FROM` with a sender on the verified Resend domain.
+- `REMINDER_RESEND_API_KEY` with a sending key separate from the Auth SMTP credentials.
+- `REMINDER_ALLOWED_RECIPIENTS` with a comma-separated list of approved addresses. Staging
+  requires a nonempty list. Production can also use the list during the pilot.
+- `REMINDER_DIGESTS_ENABLED` with `true` after verification. Set it to `false` to pause
+  digest sends while Auth SMTP continues operating.
+
+Owners confirm the household time zone before members can subscribe. New deliveries
+start between 6 and 7 p.m. in that time zone. Temporary failures can retry until midnight.
+Before rollout, verify staging allowlist enforcement and the pause control with synthetic
+accounts. Inspect Cron runs, the Edge Function outcome counts, and the private
+`reminder_deliveries` status and provider ID. Use the Resend dashboard to check inbox delivery
+and bounces. Provider acceptance records queuing at Resend.
+
 ## Checks
 
 ```sh

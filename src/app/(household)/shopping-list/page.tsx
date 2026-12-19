@@ -12,7 +12,7 @@ const productId = z.coerce.number().int().positive()
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
-      <VerifiedHousehold>
+      <VerifiedHousehold loginPath="/login?next=shopping-list">
         <main className="mx-auto max-w-lg space-y-4 p-6">
           <Link href="/" className="underline">
             Household dashboard
