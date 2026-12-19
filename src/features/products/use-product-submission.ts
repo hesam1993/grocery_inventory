@@ -38,7 +38,7 @@ export function useProductSubmission(
   )
 
   function action(data: FormData) {
-    if (submitting.current) return
+    if (submitting.current || !navigator.onLine) return
 
     submitting.current = true
     if (!request.current) {

@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LogoutButton } from '@/src/features/auth/components/logout-button'
-import { getVerifiedClaims } from '@/src/features/auth/session'
+import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
@@ -22,23 +22,15 @@ export default function HomePage() {
 }
 
 async function Dashboard() {
-  const claims = await getVerifiedClaims()
-
-  if (!claims) {
+  const access = await getHouseholdAccess()
+  if (access.status === 'signed-out') {
     redirect('/login')
   }
-
-  const supabase = await createClient()
-  const { data: membership, error } = await supabase
-    .from('members')
-    .select('role, households(id, name)')
-    .eq('user_id', claims.sub)
-    .maybeSingle()
-
-  if (error) {
-    throw new Error('Unable to load your household', { cause: error })
+  if (access.status === 'unavailable') {
+    return <p role="alert">Unable to load your household. Refresh to try again.</p>
   }
 
+  const { claims, membership } = access
   const household = membership?.households
   const isOwner = membership?.role === 'owner'
 
