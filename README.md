@@ -49,6 +49,8 @@ npm run typecheck
 npm run build
 ```
 
+The standalone typecheck regenerates route types and uses the resulting validator. Production builds also check their per-route webpack guards.
+
 ## Repository layout
 
 - `src/app/` contains routes, layouts, and route handlers.
