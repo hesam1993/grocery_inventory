@@ -177,6 +177,9 @@ isOneToOne: false
 "approve_signup_session":
 { Args: { "p_session_id": string,"p_user_id": string }; Returns: undefined
                            },
+"authorize_reminder_digest":
+{ Args: { "p_allowed_recipients"?: (string)[],"p_app_origin": string,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_sender": string }; Returns: Json
+                           },
 "change_household_membership":
 { Args: { "p_change": string,"p_membership_id": number }; Returns: string
                            },

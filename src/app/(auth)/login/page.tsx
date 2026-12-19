@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LoginForm } from '@/src/features/auth/components/login-form'
-import { loginDestination } from '@/src/features/auth/login-destination'
+import { isShoppingListSignInTarget, loginDestination } from '@/src/features/auth/login-destination'
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { authPath, getInvitationToken } from '@/src/features/households/invitation-links'
 
@@ -36,7 +36,7 @@ async function SignIn({ searchParams }: Pick<PageProps<'/login'>, 'searchParams'
       {params.passwordReset === '1' && (
         <p role="status" className="mb-4">Your password was changed. Sign in with your new password.</p>
       )}
-      <LoginForm invitation={invitation} returnToShoppingList={params.next === 'shopping-list'} />
+      <LoginForm invitation={invitation} returnToShoppingList={isShoppingListSignInTarget(params.next)} />
       <div className="mt-4 flex flex-wrap gap-3 text-sm">
         <Link href="/forgot-password" className="underline">Forgot password?</Link>
         <Link href={authPath('/resend-confirmation', invitation)} className="underline">Resend confirmation email</Link>

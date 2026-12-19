@@ -10,6 +10,32 @@ create table private.reminder_subscriptions (
   last_eligibility jsonb not null default '{}'::jsonb
 );
 
+create function private.clear_reminder_consent_on_email_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from private.reminder_subscriptions as subscription
+  using public.members as membership
+  where subscription.membership_id = membership.id and membership.user_id = new.id;
+  return null;
+end;
+$$;
+
+revoke execute on function private.clear_reminder_consent_on_email_change()
+from public, anon, authenticated, service_role;
+
+create trigger clear_reminder_consent_on_email_change
+after update of email, email_confirmed_at on auth.users
+for each row
+when (
+  lower(old.email) is distinct from lower(new.email) or
+  (old.email_confirmed_at is not null and new.email_confirmed_at is null)
+)
+execute function private.clear_reminder_consent_on_email_change();
+
 create function public.reminder_settings(p_membership_id bigint)
 returns table (time_zone text, subscribed boolean, verified_email text)
 language sql
@@ -89,7 +115,8 @@ begin
 
   select lower(email) into verified_email
   from auth.users
-  where id = auth.uid() and email_confirmed_at is not null;
+  where id = auth.uid() and email_confirmed_at is not null
+  for share;
 
   if verified_email is null or verified_email = '' then return 'email_required'; end if;
 

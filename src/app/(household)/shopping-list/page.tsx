@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
+import { shoppingListSignInPath } from '@/src/features/auth/login-destination'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { StockForm } from '@/src/features/products/stock-form'
@@ -12,7 +13,7 @@ const productId = z.coerce.number().int().positive()
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
-      <VerifiedHousehold loginPath="/login?next=shopping-list">
+      <VerifiedHousehold loginPath={shoppingListSignInPath}>
         <main className="mx-auto max-w-lg space-y-4 p-6">
           <Link href="/" className="underline">
             Household dashboard

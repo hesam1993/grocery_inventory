@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createClient } from '@supabase/supabase-js'
 
-import { runReminderDigests, sendDigest } from '../functions/reminder-digests/delivery.mjs'
+import {
+  runReminderDigests,
+  sendAuthorizedDigest,
+  sendDigest,
+} from '../functions/reminder-digests/delivery.mjs'
+import { handleReminderJob } from '../functions/reminder-digests/handler.mjs'
 import { confirmedSession } from './helpers/confirmed-session.mjs'
 
 const {
@@ -101,7 +106,7 @@ async function movement(owner, houseId, productId, type, amount) {
   )
 }
 
-function claim(now, recipients) {
+function reserve(now, recipients) {
   return checked(
     admin.rpc('claim_reminder_digest', {
       p_sender: sender,
@@ -110,6 +115,26 @@ function claim(now, recipients) {
       p_now: now,
     }),
   )
+}
+
+function authorize(now, recipients, lease) {
+  return checked(
+    admin.rpc('authorize_reminder_digest', {
+      p_id: lease.id,
+      p_attempt_id: lease.attemptId,
+      p_sender: sender,
+      p_app_origin: origin,
+      p_allowed_recipients: recipients,
+      p_now: now,
+    }),
+  )
+}
+
+async function claim(now, recipients) {
+  const lease = await reserve(now, recipients)
+  if (lease?.status !== 'claimed') return lease
+  const delivery = await authorize(now, recipients, lease)
+  return delivery ? { ...lease, ...delivery } : { status: 'skipped' }
 }
 
 async function claimDelivery(now, recipients) {
@@ -192,7 +217,8 @@ test('concurrent jobs retry an ambiguous send once with the same payload and fol
   }
   const run = (now) =>
     runReminderDigests({
-      claim: () => claim(now, recipients),
+      claim: () => reserve(now, recipients),
+      authorize: (lease) => authorize(now, recipients, lease),
       finish: (delivery, result) => finish(now, delivery, result),
       send: (delivery) => sendDigest(delivery, 'fake-key', fakeResend),
     })
@@ -307,4 +333,100 @@ test('a removed member and an address outside the staging allowlist cannot recei
   assert.equal(removed, 'changed')
   assert.deepEqual(await claim('2026-12-05T18:05:00Z', [guest.email]), { status: 'skipped' })
   assert.equal(await claim('2026-12-05T18:10:00Z', [guest.email]), null)
+})
+
+test('changing a verified email invalidates old consent even if the original address returns', async () => {
+  const owner = await person('Digest Email Changes Owner')
+  const { id, house_id: houseId } = await household(owner)
+  await timeZone(owner, id, 'UTC')
+  await consent(owner, id)
+  await add(owner, houseId)
+
+  await checked(
+    admin.auth.admin.updateUserById(owner.id, {
+      email: `new-${randomUUID()}@example.com`,
+      email_confirm: true,
+    }),
+  )
+  assert.equal((await settings(owner, id)).subscribed, false)
+  await checked(
+    admin.auth.admin.updateUserById(owner.id, {
+      email: owner.email,
+      email_confirm: true,
+    }),
+  )
+  assert.equal((await settings(owner, id)).subscribed, false)
+  assert.equal(await claim('2026-12-06T18:00:00Z', [owner.email]), null)
+})
+
+test('a reservation cannot be sent after opt-out while the provider handoff is pending', async () => {
+  const owner = await person('Planned Digest Owner')
+  const { id, house_id: houseId } = await household(owner)
+  await timeZone(owner, id, 'UTC')
+  await consent(owner, id)
+  await add(owner, houseId)
+
+  const recipients = [owner.email]
+  const planned = await reserve('2026-12-07T18:00:00Z', recipients)
+  assert.equal(planned.status, 'claimed')
+  assert.equal(planned.payload, undefined)
+  await consent(owner, id, false)
+  assert.equal(await authorize('2026-12-07T18:00:01Z', recipients, planned), null)
+  assert.equal(await claim('2026-12-07T18:05:00Z', recipients), null)
+})
+
+test('a worker whose send authorization expired cannot submit the original payload', async () => {
+  const owner = await person('Expired Authorization Owner')
+  const { id, house_id: houseId } = await household(owner)
+  await timeZone(owner, id, 'UTC')
+  await consent(owner, id)
+  await add(owner, houseId)
+
+  const recipients = [owner.email]
+  const start = '2026-12-08T18:00:00Z'
+  const delivery = await claimDelivery(start, recipients)
+  const result = await sendAuthorizedDigest(
+    delivery,
+    'fake-key',
+    () => {
+      assert.fail('Expired authorization attempted a provider request')
+    },
+    Date.parse('2026-12-08T18:02:01Z'),
+  )
+  assert.deepEqual(result, { result: 'retry', outcome: 'authorization_expired' })
+  await finish('2026-12-08T18:02:01Z', delivery, result)
+})
+
+test('the paused job claims nothing and staging refuses to run without an allowlist', async () => {
+  const request = new Request(`${origin}/functions/v1/reminder-digests`, { method: 'POST' })
+  const env = {
+    REMINDER_ENVIRONMENT: 'staging',
+    REMINDER_RESEND_API_KEY: 'fake-key',
+    REMINDER_FROM: sender,
+    REMINDER_APP_ORIGIN: origin,
+  }
+  const db = { rpc: () => assert.fail('Paused or unconfigured delivery must not claim work') }
+  const paused = await handleReminderJob(request, db, (name) => env[name])
+  assert.equal(paused.status, 200)
+  assert.deepEqual(await paused.json(), { status: 'paused' })
+
+  env.REMINDER_DIGESTS_ENABLED = 'true'
+  const noAllowlist = await handleReminderJob(request, db, (name) => env[name])
+  assert.equal(noAllowlist.status, 503)
+  assert.deepEqual(await noAllowlist.json(), { status: 'configuration_required' })
+
+  env.REMINDER_ALLOWED_RECIPIENTS = ' Approved@Example.Test '
+  const idle = await handleReminderJob(
+    request,
+    {
+      rpc(name, args) {
+        assert.equal(name, 'claim_reminder_digest')
+        assert.deepEqual(args.p_allowed_recipients, ['approved@example.test'])
+        return { data: null, error: null }
+      },
+    },
+    (name) => env[name],
+  )
+  assert.equal(idle.status, 200)
+  assert.equal((await idle.json()).accepted, 0)
 })

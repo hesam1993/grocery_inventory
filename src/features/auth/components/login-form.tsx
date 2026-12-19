@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 
 import { login, type AuthState } from '../actions'
+import { shoppingListSignInTarget } from '../login-destination'
 
 const initialState: AuthState = { status: 'idle', message: '' }
 
@@ -18,7 +19,7 @@ export function LoginForm({
   return (
     <form action={formAction} className="flex flex-col gap-4">
       {invitation && <input type="hidden" name="invitation" value={invitation} />}
-      {returnToShoppingList && <input type="hidden" name="next" value="shopping-list" />}
+      {returnToShoppingList && <input type="hidden" name="next" value={shoppingListSignInTarget} />}
       <label htmlFor="email">Email</label>
       <input
         id="email"

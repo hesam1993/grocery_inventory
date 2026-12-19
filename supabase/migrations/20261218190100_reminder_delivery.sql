@@ -71,6 +71,7 @@ create table private.reminder_deliveries (
   house_id bigint not null,
   user_id uuid not null,
   consent_id uuid not null,
+  recipient_email text not null,
   local_date date not null,
   time_zone text not null,
   eligibility jsonb not null,
@@ -78,6 +79,7 @@ create table private.reminder_deliveries (
   status text not null default 'pending' check (status in ('pending', 'accepted', 'failed', 'skipped')),
   attempts integer not null default 0,
   attempt_id uuid,
+  attempt_started_at timestamptz,
   next_attempt_at timestamptz not null,
   lease_until timestamptz,
   expires_at timestamptz not null,
@@ -92,7 +94,7 @@ create table private.reminder_deliveries (
 create index reminder_deliveries_pending_idx on private.reminder_deliveries (next_attempt_at)
 where status = 'pending';
 
-create index reminder_deliveries_uncertain_idx on private.reminder_deliveries (house_id, user_id)
+create index reminder_deliveries_uncertain_idx on private.reminder_deliveries (house_id, user_id, recipient_email)
 where acceptance_uncertain;
 
 create view private.reminder_recipients as
@@ -172,27 +174,9 @@ begin
   for update skip locked;
 
   if found then
-    select * into recipient from private.reminder_recipients
-    where membership_id = delivery.membership_id and consent_id = delivery.consent_id;
-
-    if p_now >= delivery.expires_at or not found
-      or recipient.time_zone <> delivery.time_zone
-      or (p_allowed_recipients is not null and not (recipient.email = any(p_allowed_recipients)))
-      or recipient.last_eligibility @> recipient.items
-      or recipient.items <> delivery.eligibility
-      or private.reminder_message(recipient, p_sender, p_app_origin) <> delivery.payload
-    then
-      update private.reminder_deliveries
-      set status = 'skipped', updated_at = p_now, lease_until = null,
-          acceptance_uncertain = acceptance_uncertain or attempt_id is not null,
-          outcome = case when p_now >= expires_at then 'day_expired' else 'stale_delivery' end
-      where id = delivery.id;
-      return jsonb_build_object('status', 'skipped');
-    end if;
-
     update private.reminder_deliveries
-    set attempts = attempts + 1, attempt_id = attempt, updated_at = p_now,
-        acceptance_uncertain = acceptance_uncertain or attempt_id is not null,
+    set attempt_id = attempt, attempt_started_at = null, updated_at = p_now,
+        acceptance_uncertain = acceptance_uncertain or attempt_started_at is not null,
         lease_until = p_now + interval '2 minutes'
     where id = delivery.id
     returning * into delivery;
@@ -209,7 +193,7 @@ begin
             select 1 from private.reminder_deliveries as uncertain
             where uncertain.house_id = candidate.house_id and uncertain.user_id = candidate.user_id
               and uncertain.acceptance_uncertain
-              and uncertain.payload -> 'to' ->> 0 = candidate.email
+              and uncertain.recipient_email = candidate.email
               and uncertain.eligibility ->> item.key = item.value
           )
       )
@@ -225,13 +209,13 @@ begin
     local_day := (p_now at time zone recipient.time_zone)::date;
 
     insert into private.reminder_deliveries (
-      membership_id, house_id, user_id, consent_id, local_date, time_zone, eligibility, payload,
-      attempts, attempt_id, next_attempt_at, lease_until, expires_at, created_at, updated_at
+      membership_id, house_id, user_id, consent_id, recipient_email, local_date, time_zone,
+      eligibility, payload, attempt_id, next_attempt_at, lease_until, expires_at, created_at, updated_at
     ) values (
-      recipient.membership_id, recipient.house_id, recipient.user_id, recipient.consent_id,
+      recipient.membership_id, recipient.house_id, recipient.user_id, recipient.consent_id, recipient.email,
       local_day, recipient.time_zone, recipient.items,
       private.reminder_message(recipient, p_sender, p_app_origin),
-      1, attempt, p_now, p_now + interval '2 minutes',
+      attempt, p_now, p_now + interval '2 minutes',
       (local_day + 1)::timestamp at time zone recipient.time_zone, p_now, p_now
     )
     on conflict (house_id, user_id, local_date) do nothing
@@ -240,12 +224,61 @@ begin
     if not found then return jsonb_build_object('status', 'skipped'); end if;
   end if;
 
+  return jsonb_build_object('status', 'claimed', 'id', delivery.id, 'attemptId', delivery.attempt_id);
+end;
+$$;
+
+create function public.authorize_reminder_digest(
+  p_id uuid,
+  p_attempt_id uuid,
+  p_sender text,
+  p_app_origin text,
+  p_allowed_recipients text[] default null,
+  p_now timestamptz default clock_timestamp()
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  delivery private.reminder_deliveries;
+  recipient private.reminder_recipients;
+begin
+  select * into delivery from private.reminder_deliveries
+  where id = p_id and status = 'pending' and attempt_id = p_attempt_id
+    and attempt_started_at is null and lease_until > p_now
+  for update;
+
+  if not found then return null; end if;
+
+  select * into recipient from private.reminder_recipients
+  where membership_id = delivery.membership_id and consent_id = delivery.consent_id;
+
+  if p_now >= delivery.expires_at or not found
+    or recipient.time_zone <> delivery.time_zone
+    or (p_allowed_recipients is not null and not (recipient.email = any(p_allowed_recipients)))
+    or recipient.last_eligibility @> recipient.items
+    or recipient.items <> delivery.eligibility
+    or private.reminder_message(recipient, p_sender, p_app_origin) <> delivery.payload
+  then
+    update private.reminder_deliveries
+    set status = 'skipped', updated_at = p_now, lease_until = null, attempt_id = null,
+        outcome = case when p_now >= expires_at then 'day_expired' else 'stale_delivery' end
+    where id = delivery.id;
+    return null;
+  end if;
+
+  update private.reminder_deliveries
+  set attempts = attempts + 1, updated_at = p_now, attempt_started_at = p_now,
+      lease_until = p_now + interval '2 minutes'
+  where id = delivery.id
+  returning * into delivery;
+
   return jsonb_build_object(
-    'status', 'claimed',
-    'id', delivery.id,
-    'attemptId', delivery.attempt_id,
     'idempotencyKey', 'grocery-reminder/' || delivery.id,
     'expiresAt', delivery.expires_at,
+    'leaseUntil', delivery.lease_until,
     'payload', delivery.payload
   );
 end;
@@ -279,11 +312,13 @@ begin
           case when p_now < expires_at then 'pending' else 'skipped' end
         else p_result end,
       outcome = p_outcome, updated_at = p_now, lease_until = null, attempt_id = null,
+      attempt_started_at = null,
       acceptance_uncertain = p_result <> 'accepted'
         and (acceptance_uncertain or coalesce(p_acceptance_uncertain, false)),
       provider_id = case when p_result = 'accepted' then p_provider_id end,
       next_attempt_at = least(expires_at, p_now + interval '5 minutes')
   where id = p_id and status = 'pending' and attempt_id = p_attempt_id
+    and attempt_started_at is not null
   returning * into delivery;
 
   if not found then return false; end if;
@@ -299,6 +334,8 @@ end;
 $$;
 
 revoke execute on function public.claim_reminder_digest(text, text, text[], timestamptz),
+  public.authorize_reminder_digest(uuid, uuid, text, text, text[], timestamptz),
   public.finish_reminder_digest(uuid, uuid, text, text, text, boolean, timestamptz) from public, anon, authenticated;
 grant execute on function public.claim_reminder_digest(text, text, text[], timestamptz),
+  public.authorize_reminder_digest(uuid, uuid, text, text, text[], timestamptz),
   public.finish_reminder_digest(uuid, uuid, text, text, text, boolean, timestamptz) to service_role;
