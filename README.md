@@ -178,7 +178,9 @@ invitation and recovery links, keys and household data out of the evidence.
   Otherwise rehearse a forward migration on staging. Recheck access and stock history
   before the owner resumes service.
 - After product blockers close, obtain owner sign-off on the exact staging-tested
-  SHA. Repeat the deployment steps for production with signup closed. Enforce a
+  SHA. In a fresh shell set `PROJECT_REF` to the separate production project,
+  verify it against the production record and repeat the preview and deployment
+  steps with signup closed. Enforce a
   pilot email allowlist at Auth signup and verify rejection outside the list.
   Record separate owner approval for the restricted pilot rollout before admitting
   either real household. Have both households register through the restricted flow.
