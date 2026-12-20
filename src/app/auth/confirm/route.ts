@@ -1,33 +1,44 @@
 import type { NextRequest } from 'next/server'
 
-import { invitationDestination, invitationFromConfirmation } from '@/src/features/households/invitation-links'
+import { authRedirect } from '@/src/features/auth/account-recovery'
+import {
+  invitationDestination,
+  invitationFromConfirmation,
+} from '@/src/features/households/invitation-links'
+import { createAuthAdmin, createAuthClient } from '@/src/lib/supabase/auth-only'
 import { createClient } from '@/src/lib/supabase/server'
 
 export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get('token_hash')
   const type = request.nextUrl.searchParams.get('type')
-  let destination = '/auth/confirm/error'
+  const failed = () => authRedirect('/auth/confirm/error')
+  if (!tokenHash || (type !== 'email' && type !== 'signup')) return failed()
 
-  if (tokenHash && type === 'email') {
-    const supabase = await createClient()
+  try {
+    const admin = createAuthAdmin()
+    const { auth } = createAuthClient()
+    // The legacy email template uses "email" in its URL. Only a signup OTP
+    // may become an app session, even when opening an old confirmation link.
+    const { data, error } = await auth.verifyOtp({ token_hash: tokenHash, type: 'signup' })
+    if (error || !data.session || !data.user) return failed()
 
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: 'email',
+    const { data: verified } = await auth.getClaims(data.session.access_token)
+    const sessionId = verified?.claims.session_id
+    if (typeof sessionId !== 'string') return failed()
+
+    const { error: approvalError } = await admin.rpc('approve_signup_session', {
+      p_session_id: sessionId,
+      p_user_id: data.user.id,
     })
+    if (approvalError) return failed()
 
-    if (!error) {
-      const invitation = invitationFromConfirmation(request.nextUrl.searchParams.get('redirect_to'))
-      destination = invitationDestination(invitation)
-    }
+    const supabase = await createClient()
+    const { error: sessionError } = await supabase.auth.setSession(data.session)
+    if (sessionError) return failed()
+  } catch {
+    return failed()
   }
 
-  return new Response(null, {
-    status: 303,
-    headers: {
-      Location: destination,
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-    },
-  })
+  const invitation = invitationFromConfirmation(request.nextUrl.searchParams.get('redirect_to'))
+  return authRedirect(invitationDestination(invitation))
 }

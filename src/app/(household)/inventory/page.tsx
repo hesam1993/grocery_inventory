@@ -1,11 +1,11 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
-import { getVerifiedClaims } from '@/src/features/auth/session'
+import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
+import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
-import { createClient } from '@/src/lib/supabase/server'
+import { StockPanel } from '@/src/features/products/stock-panel'
 
 const productSettings =
   'id, name, category_id, unit, unit_locked, min_quantity::text, target_quantity::text'
@@ -13,40 +13,50 @@ const productId = z.coerce.number().int().positive()
 
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
-    <main className="mx-auto max-w-lg space-y-4 p-6">
-      <Link href="/" className="underline">
-        Household dashboard
-      </Link>
-      <Suspense fallback={<p>Loading inventory…</p>}>
-        <Inventory searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p className="p-6">Loading inventory…</p>}>
+      <VerifiedHousehold>
+        <main className="mx-auto max-w-lg space-y-4 p-6">
+          <Link href="/" className="underline">
+            Household dashboard
+          </Link>
+          <Inventory searchParams={searchParams} />
+        </main>
+      </VerifiedHousehold>
+    </Suspense>
   )
 }
 
 async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'searchParams'>) {
-  const claims = await getVerifiedClaims()
-
-  if (!claims) {
-    redirect('/login')
-  }
-
-  const supabase = await createClient()
-  const { data: membership, error } = await supabase
-    .from('members')
-    .select('house_id')
-    .eq('user_id', claims.sub)
-    .maybeSingle()
-
-  if (error) {
+  const membership = await requireMembership()
+  if (!membership) {
     return <p role="alert">Unable to load your inventory. Reload the page to try again.</p>
   }
-  if (!membership) {
-    redirect('/')
-  }
 
-  const householdId = membership.house_id
+  const { supabase, householdId, actorId } = membership
   const params = await searchParams
+
+  if (params.stock !== undefined) {
+    const id = typeof params.stock === 'string' ? productId.safeParse(params.stock) : null
+    const before = typeof params.before === 'string' ? productId.safeParse(params.before) : null
+    if (!id?.success) {
+      return (
+        <>
+          <Link href="/inventory" className="underline">
+            Back to inventory
+          </Link>
+          <p role="alert">This product is unavailable.</p>
+        </>
+      )
+    }
+    return (
+      <StockPanel
+        actorId={actorId}
+        householdId={householdId}
+        productId={id.data}
+        before={before?.data}
+      />
+    )
+  }
 
   if (params.add === '1' || params.edit !== undefined) {
     let product: ProductSettings | undefined
@@ -59,6 +69,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
             .select(productSettings)
             .eq('house_id', householdId)
             .eq('id', id.data)
+            .is('archived_at', null)
             .maybeSingle()
         : { data: null, error: null }
 
@@ -91,6 +102,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
         <ProductForm
           key={product?.id ?? 'new'}
           householdId={householdId}
+          actorId={actorId}
           categories={categories}
           product={product}
         />
@@ -98,6 +110,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
     )
   }
 
+  const archived = params.archived === '1'
   const products = []
   const pageSize = 1000
   let afterId: number | undefined
@@ -110,7 +123,12 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
       .order('id')
       .limit(pageSize)
 
-    const { data, error } = await (afterId === undefined ? batch : batch.gt('id', afterId))
+    const visibility = archived
+      ? batch.not('archived_at', 'is', null)
+      : batch.is('archived_at', null)
+    const { data, error } = await (afterId === undefined
+      ? visibility
+      : visibility.gt('id', afterId))
 
     if (error) {
       return <p role="alert">Unable to load products. Reload the page to try again.</p>
@@ -131,13 +149,21 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Inventory</h1>
-        <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
-          Add product
-        </Link>
+        <h1 className="text-2xl font-semibold">{archived ? 'Archived products' : 'Inventory'}</h1>
+        {!archived && (
+          <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
+            Add product
+          </Link>
+        )}
       </div>
+      <Link
+        href={archived ? '/inventory' : '/inventory?archived=1'}
+        className="inline-block underline"
+      >
+        {archived ? 'Active inventory' : 'Archived products'}
+      </Link>
       {products.length === 0 ? (
-        <p>Your inventory is empty.</p>
+        <p>{archived ? 'No archived products.' : 'Your inventory is empty.'}</p>
       ) : (
         <ul className="divide-y border-y">
           {products.map((product) => (
@@ -151,12 +177,25 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
                   {product.quantity} {product.unit}
                 </p>
                 <Link
-                  href={`/inventory?edit=${product.id}`}
-                  aria-label={`Edit ${product.name}`}
+                  href={`/inventory?stock=${product.id}`}
+                  aria-label={
+                    archived
+                      ? `View archived product ${product.name}`
+                      : `Manage stock for ${product.name}`
+                  }
                   className="underline"
                 >
-                  Edit
+                  {archived ? 'View' : 'Stock'}
                 </Link>
+                {!archived && (
+                  <Link
+                    href={`/inventory?edit=${product.id}`}
+                    aria-label={`Edit ${product.name}`}
+                    className="underline"
+                  >
+                    Edit
+                  </Link>
+                )}
               </div>
             </li>
           ))}

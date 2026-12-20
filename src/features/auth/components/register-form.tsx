@@ -1,8 +1,13 @@
 'use client'
 
+import Link from 'next/link'
 import { useActionState } from 'react'
 
+import { authPath } from '@/src/features/households/invitation-links'
+
 import { register, type AuthState } from '../actions'
+
+import { minimumPasswordLength } from '../password-policy'
 
 const initialState: AuthState = {
     status: 'idle',
@@ -44,7 +49,7 @@ export function RegisterForm({ invitation }: { invitation?: string }) {
                 name="password"
                 type="password"
                 autoComplete="new-password"
-                minLength={12}
+                minLength={minimumPasswordLength}
                 required
                 className="rounded-md border p-2"
             />
@@ -57,6 +62,11 @@ export function RegisterForm({ invitation }: { invitation?: string }) {
                 {pending ? 'Creating account...' : 'Create account'}
             </button>
 
+            {state.status === 'success' && (
+                <Link href={authPath('/resend-confirmation', invitation)} className="underline">
+                    Resend confirmation email
+                </Link>
+            )}
             {state.message && (
                 <p
                     aria-live="polite"

@@ -40,6 +40,7 @@ export async function createHousehold(
     return 'Unable to create your household. Please try again.'
   }
 
+  revalidatePath('/')
   redirect('/')
 }
 

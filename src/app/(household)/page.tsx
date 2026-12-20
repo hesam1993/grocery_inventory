@@ -3,42 +3,38 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LogoutButton } from '@/src/features/auth/components/logout-button'
-import { getVerifiedClaims } from '@/src/features/auth/session'
+import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
+import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
+import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
 import type { Database } from '@/src/types/database.types'
 
 export default function HomePage() {
   return (
-    <main className="mx-auto max-w-lg space-y-4 p-6">
-      <Suspense fallback={<p>Loading your dashboard…</p>}>
-        <Dashboard />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p className="p-6">Loading your dashboard…</p>}>
+      <VerifiedHousehold>
+        <main className="mx-auto max-w-lg space-y-4 p-6">
+          <Dashboard />
+        </main>
+      </VerifiedHousehold>
+    </Suspense>
   )
 }
 
 async function Dashboard() {
-  const claims = await getVerifiedClaims()
-
-  if (!claims) {
+  const access = await getHouseholdAccess()
+  if (access.status === 'signed-out') {
     redirect('/login')
   }
-
-  const supabase = await createClient()
-  const { data: membership, error } = await supabase
-    .from('members')
-    .select('role, households(id, name)')
-    .eq('user_id', claims.sub)
-    .maybeSingle()
-
-  if (error) {
-    throw new Error('Unable to load your household', { cause: error })
+  if (access.status === 'unavailable') {
+    return <p role="alert">Unable to load your household. Refresh to try again.</p>
   }
 
+  const { claims, membership } = access
   const household = membership?.households
   const isOwner = membership?.role === 'owner'
 
@@ -59,9 +55,13 @@ async function Dashboard() {
           </section>
         </>
       )}
-      {household && (
+      {household && membership && (
         <>
-          <Link href="/inventory" className="underline">Inventory</Link>
+          <nav className="flex flex-wrap gap-4" aria-label="Household">
+            <Link href="/inventory" className="underline">Inventory</Link>
+            <ShoppingListLink householdId={household.id} />
+          </nav>
+          <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
           <MemberList householdId={household.id} canManage={isOwner} />
         </>
       )}
@@ -73,6 +73,20 @@ async function Dashboard() {
       )}
       <LogoutButton />
     </>
+  )
+}
+
+async function ShoppingListLink({ householdId }: { householdId: number }) {
+  const supabase = await createClient()
+  const { count, error } = await supabase
+    .from('shopping_list')
+    .select('id', { count: 'exact', head: true })
+    .eq('house_id', householdId)
+
+  return (
+    <Link href="/shopping-list" className="underline">
+      {error || count === null ? 'Shopping list' : `Shopping list (${count})`}
+    </Link>
   )
 }
 

@@ -81,14 +81,14 @@ isOneToOne: true
                   ]
                 },"products": {
                   Row: {
-                    "category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
+                    "archived_at": string | null,"category_id": number,"house_id": number,"id": number,"min_quantity": number | null,"name": string,"quantity": number,"stock_version": number,"target_quantity": number | null,"unit": string,"unit_locked": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
+                    "archived_at"?: string | null,"category_id": number,"house_id": number,"id"?: number,"min_quantity"?: number | null,"name": string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit": string,"unit_locked"?: boolean
                   }
                   Update: {
-                    "category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
+                    "archived_at"?: string | null,"category_id"?: number,"house_id"?: number,"id"?: number,"min_quantity"?: number | null,"name"?: string,"quantity"?: number,"stock_version"?: number,"target_quantity"?: number | null,"unit"?: string,"unit_locked"?: boolean
                   }
                   Relationships: [
                     {
@@ -107,14 +107,14 @@ isOneToOne: false
                   ]
                 },"stock_history": {
                   Row: {
-                    "created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id": string | null
+                    "actor_name": string | null,"created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -122,6 +122,12 @@ isOneToOne: false
       columns: ["product_id"]
 isOneToOne: false
       referencedRelation: "products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_history_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "shopping_list"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "stock_history_user_id_fkey"
@@ -148,11 +154,45 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "shopping_list": {
+                  Row: {
+                    "category": string,"house_id": number,"id": number,"name": string,"quantity": string | null,"suggested_quantity": string | null,"unit": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "products_house_id_fkey"
+      columns: ["house_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
-            "change_household_membership":
+            "allow_account_email":
+{ Args: { "p_email": string,"p_kind": string,"p_reset_hash"?: string }; Returns: boolean
+                           },
+"approve_signup_session":
+{ Args: { "p_session_id": string,"p_user_id": string }; Returns: undefined
+                           },
+"authorize_reminder_digest":
+{ Args: { "p_allowed_recipients"?: (string)[],"p_app_origin": string,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_sender": string }; Returns: Json
+                           },
+"change_household_membership":
 { Args: { "p_change": string,"p_membership_id": number }; Returns: string
+                           },
+"change_product_archive":
+{ Args: { "p_count"?: string,"p_expected_unit": string,"p_expected_version": string,"p_household_id": number,"p_operation": string,"p_product_id": number,"p_request_id": string }; Returns: string
+                           },
+"claim_reminder_digest":
+{ Args: { "p_allowed_recipients"?: (string)[],"p_app_origin": string,"p_now"?: string,"p_sender": string }; Returns: Json
+                           },
+"consume_password_reset":
+{ Args: { "p_token_hash": string }; Returns: {
+              "email": string,"user_id": string
+            }[]
                            },
 "create_household":
 { Args: { "p_name": string }; Returns: undefined
@@ -162,22 +202,48 @@ isOneToOne: false
               "id": string,"token": string
             }[]
                            },
+"create_product_with_stock":
+{ Args: { "p_category_id": number,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_opening_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
+"finish_reminder_digest":
+{ Args: { "p_acceptance_uncertain"?: boolean,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_outcome": string,"p_provider_id"?: string,"p_result": string }; Returns: boolean
+                           },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
+                           },
+"household_session_is_valid":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "list_household_members":
 { Args: { "p_household_id"?: number }; Returns: {
               "is_self": boolean,"membership_id": number,"name": string,"role": string
             }[]
                            },
+"record_stock_movement":
+{ Args: { "p_amount": string,"p_expected_unit": string,"p_expected_version"?: string,"p_household_id": number,"p_movement_type": string,"p_product_id": number,"p_request_id": string }; Returns: string
+                           },
 "redeem_household_invitation":
 { Args: { "p_token": string }; Returns: string
+                           },
+"reminder_settings":
+{ Args: { "p_membership_id": number }; Returns: {
+              "subscribed": boolean,"time_zone": string,"verified_email": string
+            }[]
                            },
 "revoke_household_invitation":
 { Args: { "p_invitation_id": string }; Returns: boolean
                            },
 "save_product":
 { Args: { "p_category_id": number,"p_expected_unit"?: string,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_product_id"?: number,"p_replenish": boolean,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
+"set_reminder_consent":
+{ Args: { "p_enabled": boolean,"p_membership_id": number }; Returns: string
+                           },
+"set_reminder_time_zone":
+{ Args: { "p_membership_id": number,"p_time_zone": string }; Returns: string
+                           },
+"unsubscribe_reminder_digest":
+{ Args: { "p_consent_id": string }; Returns: undefined
                            }
           }
           Enums: {

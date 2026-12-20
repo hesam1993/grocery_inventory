@@ -1,10 +1,16 @@
 import { z } from 'zod'
 
-const emailSchema = z.string().trim().pipe(z.email())
+import { minimumPasswordLength } from './password-policy'
+
+export const emailSchema = z.string().trim().pipe(z.email())
 
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1),
+})
+
+export const passwordSchema = z.string().min(minimumPasswordLength, {
+  message: `Password must contain at least ${minimumPasswordLength} characters`,
 })
 
 export const registerSchema = z.object({
@@ -12,7 +18,5 @@ export const registerSchema = z.object({
 
   email: emailSchema,
 
-  password: z.string().min(12, {
-    message: 'Password must contain at least 12 characters',
-  }),
+  password: passwordSchema,
 })

@@ -4,8 +4,9 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LoginForm } from '@/src/features/auth/components/login-form'
+import { isShoppingListSignInTarget, loginDestination } from '@/src/features/auth/login-destination'
 import { getVerifiedClaims } from '@/src/features/auth/session'
-import { authPath, getInvitationToken, invitationDestination } from '@/src/features/households/invitation-links'
+import { authPath, getInvitationToken } from '@/src/features/households/invitation-links'
 
 export const metadata: Metadata = { referrer: 'same-origin' }
 
@@ -22,16 +23,24 @@ export default function LoginPage({ searchParams }: PageProps<'/login'>) {
 }
 
 async function SignIn({ searchParams }: Pick<PageProps<'/login'>, 'searchParams'>) {
-  const invitation = getInvitationToken((await searchParams).invitation)
+  const params = await searchParams
+  const invitation = getInvitationToken(params.invitation)
 
   if (await getVerifiedClaims()) {
-    redirect(invitationDestination(invitation))
+    redirect(loginDestination(invitation, params.next))
   }
 
   return (
     <>
       <h1 className="mb-6 text-2xl font-semibold">Sign in</h1>
-      <LoginForm invitation={invitation} />
+      {params.passwordReset === '1' && (
+        <p role="status" className="mb-4">Your password was changed. Sign in with your new password.</p>
+      )}
+      <LoginForm invitation={invitation} returnToShoppingList={isShoppingListSignInTarget(params.next)} />
+      <div className="mt-4 flex flex-wrap gap-3 text-sm">
+        <Link href="/forgot-password" className="underline">Forgot password?</Link>
+        <Link href={authPath('/resend-confirmation', invitation)} className="underline">Resend confirmation email</Link>
+      </div>
       <p className="mt-4 text-sm">
         New here?{' '}
         <Link href={authPath('/register', invitation)} className="underline">
