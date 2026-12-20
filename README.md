@@ -83,3 +83,100 @@ The standalone typecheck regenerates route types and uses the resulting validato
 - `src/lib/` and `src/types/` contain shared tooling and types.
 - `public/` contains static assets.
 - `supabase/` contains local Supabase configuration and versioned SQL migrations.
+
+## Release rehearsal
+
+Run `bash scripts/check-release.sh` after lint and typecheck with Docker running and ports
+3000 and 55320–55329 free. Stop any local Next.js server first. The script replaces
+`.next`, creates a separate temporary Supabase project, replays all migrations on an
+empty database, builds the app with that project's keys and runs every integration test
+against the production server and local mail inbox. It raises Auth rate limits only in
+the disposable copy. It removes that stack on exit. Rebuild before using `npm start`
+with your regular database. For local troubleshooting use `bash scripts/check-release.sh --webpack`.
+
+GitHub Actions runs these checks on pushes, pull requests and manual dispatch with
+Node 24. CI needs no hosted credentials and performs no deployment.
+
+## Release runbook
+
+Use [issue #24](https://github.com/hesam1993/grocery_inventory/issues/24) to track the
+release. Record the commit SHA, CI run, environment, date, tester, expected and actual
+result, redacted evidence and unresolved blockers for each gate. Keep addresses,
+invitation and recovery links, keys and household data out of the evidence.
+
+### Provision staging and production separately
+
+1. Choose regions near the pilot households. Check service quotas, daily backup and
+   isolated restore support. Obtain owner approval before any paid plan. Create
+   separate Supabase and Vercel projects per environment with stable HTTPS origins.
+   Disable automatic production publishing from Git. Keep signup closed and digests
+   paused during setup.
+2. On the reviewed SHA, compare the target project reference with the environment
+   record. From a dedicated checkout run the following for **staging first**.
+   Review the migration list and dry run before applying. Stop on unexpected drift.
+
+   ```sh
+   npx supabase link --project-ref "${PROJECT_REF:?}"
+   npx supabase migration list --linked
+   npx supabase db push --linked --dry-run
+   npx supabase db push --linked
+   npx supabase functions deploy reminder-digests --project-ref "$PROJECT_REF"
+   ```
+
+3. Follow the hosted email and digest setup above for each project. Verify sender
+   DNS in Resend and use distinct credentials per service and environment. Set the
+   Auth Site URL to the exact app origin and allow only that origin's invitation
+   (`/invitations/*`) and recovery (`/reset-password?token=*`) destinations.
+   Enforce approved addresses for **all** staging SMTP delivery using a recipient
+   filtering relay before Resend. Test rejection of a controlled unlisted address
+   before enabling mail. Configure and test the digest allowlist independently.
+4. Set the three app variables above in the matching Vercel project. Build each
+   environment separately from the same SHA because public values are embedded
+   during build. Verify HTTPS redirects, the destination of auth links, and the
+   actual Supabase host in browser requests. Use only synthetic staging data.
+
+### Staging acceptance
+
+- Register, verify a matching profile and test confirmation, resend, invalid links,
+  login and local logout with a second session still active. Compare known and
+  unknown recovery responses and rapid retries. Preview a reset, complete it in a
+  second browser, confirm the change notice and reject reused, expired and
+  superseded links. Verify recovery cannot access household data. Both old sessions
+  must fail through the app and Data API. Check old and new passwords.
+- Use an Owner, Member and outsider. Redeem an invitation once, reject replay,
+  revoked and expired offers, check last-Owner protection and deny outsider reads
+  and writes. Race consumption and restocking across devices, retry a lost response,
+  then verify the balance, attributed history, shopping quantities and dashboard count.
+- Install and launch standalone on iOS Safari, Android Chrome and desktop Chrome or
+  Edge. Check foreground refresh, offline privacy and retry. Remove access on a
+  second device while offline and verify reconnect hides private data. Check keyboard
+  navigation, visible focus, contrast, announced form errors and a screen reader.
+- Check Auth inbox delivery with digests paused. Enable staging digests for approved
+  recipients. Verify local 6 p.m. windows across time zones and daylight saving,
+  concurrent runs, ambiguous timeouts, stale retries and both opt-outs. Compare Cron
+  results, provider IDs and inbox receipts. Record failures separately for each channel.
+
+### Recovery and rollout
+
+- Configure daily production backups. Before launch restore a backup to an isolated
+  project with outbound traffic, Cron and mail disabled. Verify migration versions,
+  memberships, balances and history against the backup snapshot. Record restore
+  duration, recovery point and checks, then retire the isolated copy.
+- Route HTTPS outages, repeated Auth or digest failures and missed or failed backups
+  to the owner. Rehearse alert delivery. Inspect Vercel errors, Supabase Auth, Cron
+  and backup status, and Resend delivery logs. On an incident disable new signups in
+  Supabase Auth and pause digests via `REMINDER_DIGESTS_ENABLED=false`. Confirm a
+  fresh signup fails and existing users can still recover accounts. Roll Vercel back
+  to the last healthy deployment only if compatible with the current schema.
+  Otherwise rehearse a forward migration on staging. Recheck access and stock history
+  before the owner resumes service.
+- After product blockers close, obtain owner sign-off on the exact staging-tested
+  SHA. Repeat the deployment steps for production. Keep self-registration closed
+  with approved pilot accounts provisioned by the owner, or enforce a verified
+  pilot email allowlist at Auth signup to test registration. Check rejection outside
+  the list. Household invitations remain a separate membership check.
+- Smoke-test production with digests paused, then enable only for approved opted-in
+  pilot addresses. Verify scheduled receipt, duplicate prevention and opt-out.
+  Record separate evidence from **two households** for signup, recovery, cross-device
+  inventory, shopping and digests. Resolve blockers and obtain explicit owner approval
+  before opening public signup and lifting pilot delivery restrictions.

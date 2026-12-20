@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Never reset or stop the developer's stack. Each run owns a new project.
+workdir=$(mktemp -d)
+project="release-$(basename "$workdir" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
+mkdir "$workdir/supabase"
+cp -R supabase/{templates,migrations} "$workdir/supabase/"
+# Keep the app origin used by the email templates. Give the disposable stack
+# its own ports and enough local Auth capacity for the entire suite.
+sed -e "s/\"grocery-pwa\"/\"$project\"/" \
+    -e 's/: 5432/: 5532/g' \
+    -e 's/"email_sent": 2,/"email_sent": 100,/' \
+    -e 's/"sign_in_sign_ups": 30,/"sign_in_sign_ups": 200,/' \
+    supabase/config.jsonc > "$workdir/supabase/config.jsonc"
+grep -q "\"project_id\": \"$project\"" "$workdir/supabase/config.jsonc"
+
+cli="$PWD/node_modules/.bin/supabase"
+cleanup() {
+  if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; fi
+  "$cli" stop --workdir "$workdir" --no-backup
+  rm -rf "$workdir"
+}
+trap cleanup EXIT
+"$cli" start --workdir "$workdir" -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+"$cli" status --workdir "$workdir" -o env > "$workdir/local.env"
+source "$workdir/local.env"
+export NEXT_PUBLIC_SUPABASE_URL="${API_URL:?}" NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:?}"
+export SUPABASE_SECRET_KEY="${SECRET_KEY:?}"
+export SUPABASE_TEST_URL="$API_URL" SUPABASE_TEST_KEY="$PUBLISHABLE_KEY" SUPABASE_TEST_ADMIN_KEY="$SECRET_KEY"
+export MAILPIT_TEST_URL="${MAILPIT_URL:?}" APP_TEST_URL=http://127.0.0.1:3000
+
+npm run build -- "$@"
+node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+server=$!
+for attempt in {1..60}; do
+  kill -0 "$server"
+  if curl -fsS "$APP_TEST_URL/login" > /dev/null 2>&1; then break; fi
+  sleep 1
+done
+kill -0 "$server"
+curl -fsS "$APP_TEST_URL/login" > /dev/null
+node --test --test-concurrency=1 supabase/tests/*.test.mjs
