@@ -133,7 +133,8 @@ invitation and recovery links, keys and household data out of the evidence.
 4. Set the three app variables above in the matching Vercel project. Build each
    environment separately from the same SHA because public values are embedded
    during build. Verify HTTPS redirects, the destination of auth links, and the
-   actual Supabase host in browser requests. Use only synthetic staging data.
+   actual Supabase host in browser requests. Once both recipient controls pass,
+   enable staging signup for allowlisted synthetic accounts only.
 
 ### Staging acceptance
 
@@ -171,10 +172,11 @@ invitation and recovery links, keys and household data out of the evidence.
   Otherwise rehearse a forward migration on staging. Recheck access and stock history
   before the owner resumes service.
 - After product blockers close, obtain owner sign-off on the exact staging-tested
-  SHA. Repeat the deployment steps for production. Keep self-registration closed
-  with approved pilot accounts provisioned by the owner, or enforce a verified
-  pilot email allowlist at Auth signup to test registration. Check rejection outside
-  the list. Household invitations remain a separate membership check.
+  SHA. Repeat the deployment steps for production with signup closed. Enforce a
+  pilot email allowlist at Auth signup and verify rejection outside the list.
+  Record separate owner approval for the restricted pilot rollout before admitting
+  either real household. Have both households register through the restricted flow.
+  Household invitations remain a separate membership check.
 - Smoke-test production with digests paused, then enable only for approved opted-in
   pilot addresses. Verify scheduled receipt, duplicate prevention and opt-out.
   Record separate evidence from **two households** for signup, recovery, cross-device

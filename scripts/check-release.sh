@@ -33,11 +33,14 @@ export MAILPIT_TEST_URL="${MAILPIT_URL:?}" APP_TEST_URL=http://127.0.0.1:3000
 npm run build -- "$@"
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
 server=$!
-for attempt in {1..60}; do
-  kill -0 "$server"
-  if curl -fsS "$APP_TEST_URL/login" > /dev/null 2>&1; then break; fi
-  sleep 1
-done
-kill -0 "$server"
-curl -fsS "$APP_TEST_URL/login" > /dev/null
+wait_for_login() {
+  for attempt in {1..60}; do
+    kill -0 "$server"
+    if curl -fs --max-time 3 "$APP_TEST_URL/login" > /dev/null; then return; fi
+    sleep 1
+  done
+  echo "Timed out waiting for $APP_TEST_URL/login" >&2
+  return 1
+}
+wait_for_login
 node --test --test-concurrency=1 supabase/tests/*.test.mjs
