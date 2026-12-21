@@ -46,7 +46,7 @@ and receipt of the password-change notice.
 Apply the reminder migrations and deploy the `reminder-digests` Edge Function to each
 Supabase project. The five-minute Cron job calls the function only when both Vault entries
 are present. Set `grocery_reminder_project_url` to that project's base URL and
-`grocery_reminder_cron_key` to the Supabase secret API key named `reminder-cron`.
+`grocery_reminder_cron_key` to the Supabase secret API key named `reminder_cron`.
 
 Set these Edge Function secrets in each project:
 
