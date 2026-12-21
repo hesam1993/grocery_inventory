@@ -63,6 +63,19 @@ async function add({ supabase }, houseId, name, category, stock) {
   )
 }
 
+async function restock({ supabase }, houseId, productId, amount, unit) {
+  await checked(
+    supabase.rpc('record_stock_movement', {
+      p_household_id: houseId,
+      p_product_id: productId,
+      p_movement_type: 'restock',
+      p_amount: amount,
+      p_expected_unit: unit,
+      p_request_id: randomUUID(),
+    }),
+  )
+}
+
 test('pantry navigation follows the signed-in household across sections and direct links', async () => {
   const owner = await person('Pantry Owner')
   const houseId = await household(owner)
@@ -185,16 +198,7 @@ test('shopping rows distinguish missing targets and update after a partial purch
   assert.ok(other.includes('Out of stock') && !other.includes('Suggested purchase'))
   assert.ok(!other.includes('<img'))
 
-  await checked(
-    owner.supabase.rpc('record_stock_movement', {
-      p_household_id: houseId,
-      p_product_id: milk,
-      p_movement_type: 'restock',
-      p_amount: '0.5',
-      p_expected_unit: 'L',
-      p_request_id: randomUUID(),
-    }),
-  )
+  await restock(owner, houseId, milk, '0.5', 'L')
   const after = await list()
   assert.ok(after.includes('Shopping list (2)'))
   assert.ok(after.includes('2 products · 1 out of stock · 1 running low'))
@@ -247,16 +251,7 @@ test('the shopping list groups eligible products and recalculates after confirme
   assert.match(purchase, /Confirm restock/)
   assert.match(await owner.page('/shopping-list'), /Suggested purchase: 0\.75 L/)
 
-  await checked(
-    owner.supabase.rpc('record_stock_movement', {
-      p_household_id: houseId,
-      p_product_id: oil,
-      p_movement_type: 'restock',
-      p_amount: '0.125',
-      p_expected_unit: 'L',
-      p_request_id: randomUUID(),
-    }),
-  )
+  await restock(owner, houseId, oil, '0.125', 'L')
   const updated = await owner.page('/shopping-list')
   assert.doesNotMatch(updated, /Shopping Oil/)
   assert.match(updated, /Shopping Nuts/)
