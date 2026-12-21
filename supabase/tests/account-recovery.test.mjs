@@ -173,9 +173,7 @@ test('reset email preview works across browsers, only the confirmed update consu
   assert.ok(exchanged.error)
 
   // It also cannot be approved by the app's signup confirmation route.
-  const forged = await fetch(new URL(`/auth/confirm?type=email&token_hash=${token}`, app), {
-    redirect: 'manual',
-  })
+  const forged = await post('/auth/confirm/continue', { token_hash: token })
   assert.equal(forged.headers.get('location'), '/auth/confirm/error')
 
   const continued = await post('/auth/recovery/continue', { token })
@@ -285,11 +283,21 @@ test('resent signup confirmation activates the original account and opens an app
   }
   const resent = messageLink(await emailMessage(email, subject, firstEmail.ID))
   assert.notEqual(resent.searchParams.get('token_hash'), original.searchParams.get('token_hash'))
-  const obsolete = await fetch(original, { redirect: 'manual' })
+  const obsolete = await post('/auth/confirm/continue', original.searchParams)
   assert.equal(obsolete.headers.get('location'), '/auth/confirm/error')
 
-  const response = await fetch(resent, { redirect: 'manual' })
+  const previews = await Promise.all([1, 2].map(() => fetch(resent, { redirect: 'manual' })))
+  for (const preview of previews) {
+    assert.equal(preview.status, 200)
+    assert.doesNotMatch(cookiesFrom(preview), /sb-.*-auth-token/)
+    const body = await preview.text()
+    assert.match(body, /action="\/auth\/confirm\/continue"/)
+    assert.ok(body.includes(resent.searchParams.get('token_hash')))
+  }
+  const response = await post('/auth/confirm/continue', resent.searchParams)
   assert.equal(response.headers.get('location'), '/')
+  const replay = await post('/auth/confirm/continue', resent.searchParams)
+  assert.equal(replay.headers.get('location'), '/auth/confirm/error')
   const cookie = cookiesFrom(response)
   assert.match(cookie, /sb-.*-auth-token/)
   const dashboard = await fetch(new URL('/', app), { headers: { cookie } })
