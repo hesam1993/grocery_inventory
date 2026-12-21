@@ -62,7 +62,7 @@ Set these Edge Function secrets in each project:
 Owners confirm the household time zone before members can subscribe. New deliveries
 start between 6 and 7 p.m. in that time zone. Temporary failures can retry until midnight.
 Each digest includes the full current shopping list. Out-of-stock products show the
-suggested purchase when a target exists. Low-stock products show the quantity left.
+suggested purchase when a target exists. Products running low show the quantity left.
 Product names and quantities appear in email and in the private delivery payload.
 Changes to the displayed list invalidate pending retries.
 Before rollout, verify staging allowlist enforcement and the pause control with synthetic

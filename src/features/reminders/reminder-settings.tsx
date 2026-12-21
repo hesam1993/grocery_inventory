@@ -24,9 +24,10 @@ export async function ReminderSettings({
           <p>Reminders are {settings.subscribed ? 'on' : 'off'}.</p>
           {settings.time_zone ? (
             <p>
-              Around 6 p.m. in {settings.time_zone}, you’ll get one email if a new item needs
-              restocking. It lists all out-of-stock and low-stock products by name, with quantities
-              and a link to your shopping list.
+              With reminders on, you can get one email a day around 6 p.m. in {settings.time_zone}.
+              It lists products by name, shows what’s running low and suggests how much to buy for
+              out-of-stock items with a target. After the first email, we only send another when
+              an item newly qualifies for your shopping list.
             </p>
           ) : (
             <p>A household owner needs to confirm the time zone before members can opt in.</p>
