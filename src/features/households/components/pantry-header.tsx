@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
-export type PantrySection = 'dashboard' | 'inventory' | 'shopping-list'
+type PantrySection = 'dashboard' | 'inventory' | 'shopping-list'
 
 function initials(name: unknown, email?: string) {
   const words = typeof name === 'string' ? name.trim().split(/\s+/) : []
@@ -15,17 +15,43 @@ function initials(name: unknown, email?: string) {
   return ((Array.from(first)[0] ?? '') + (Array.from(last)[0] ?? '')).toUpperCase() || '?'
 }
 
-export async function PantryHeader({ section }: { section: PantrySection }) {
+export function PantryPage({
+  section,
+  shoppingCount,
+  children,
+}: {
+  section: PantrySection
+  shoppingCount?: number
+  children: ReactNode
+}) {
+  return (
+    <>
+      <PantryHeader section={section} shoppingCount={shoppingCount} />
+      <main className="mx-auto space-y-4">{children}</main>
+    </>
+  )
+}
+
+async function PantryHeader({
+  section,
+  shoppingCount,
+}: {
+  section: PantrySection
+  shoppingCount?: number
+}) {
   const access = await getHouseholdAccess()
   if (access.status !== 'verified' || !access.membership?.households) return null
 
   const { claims, membership, supabase } = access
   const name = membership.households.name
-  const { count, error } = await supabase
-    .from('shopping_list')
-    .select('id', { count: 'exact', head: true })
-    .eq('house_id', membership.house_id)
-  const total = error ? null : count
+  let total: number | null = shoppingCount ?? null
+  if (total === null) {
+    const { count, error } = await supabase
+      .from('shopping_list')
+      .select('id', { count: 'exact', head: true })
+      .eq('house_id', membership.house_id)
+    if (!error) total = count
+  }
 
   return (
     <header className={styles.bar}>
@@ -64,11 +90,24 @@ export async function PantryHeader({ section }: { section: PantrySection }) {
   )
 }
 
-export function PantryHero({ title, children }: { title: string; children?: ReactNode }) {
+export function PantryHero({
+  title,
+  count,
+  children,
+}: {
+  title: string
+  count?: number
+  children?: ReactNode
+}) {
   return (
     <div className={styles.hero}>
       <Image src="/pantry/market.webp" alt="" width={1100} height={550} unoptimized />
       <h1>{title}</h1>
+      {count !== undefined && (
+        <p>
+          {count} {count === 1 ? 'product' : 'products'}
+        </p>
+      )}
       {children}
     </div>
   )

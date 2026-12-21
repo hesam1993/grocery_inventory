@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { z } from 'zod'
 
 import { shoppingListSignInPath } from '@/src/features/auth/login-destination'
-import { PantryHero } from '@/src/features/households/components/pantry-header'
+import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { StockForm } from '@/src/features/products/stock-form'
@@ -14,19 +14,25 @@ const productId = z.coerce.number().int().positive()
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
-      <VerifiedHousehold section="shopping-list" loginPath={shoppingListSignInPath}>
-        <main className="mx-auto max-w-lg space-y-4 p-6">
-          <ShoppingList searchParams={searchParams} />
-        </main>
+      <VerifiedHousehold loginPath={shoppingListSignInPath}>
+        <ShoppingList searchParams={searchParams} />
       </VerifiedHousehold>
     </Suspense>
+  )
+}
+
+function ShoppingListError() {
+  return (
+    <PantryPage section="shopping-list">
+      <p role="alert">Unable to load your shopping list. Reload the page to try again.</p>
+    </PantryPage>
   )
 }
 
 async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 'searchParams'>) {
   const membership = await requireMembership()
   if (!membership) {
-    return <p role="alert">Unable to load your shopping list. Reload the page to try again.</p>
+    return <ShoppingListError />
   }
   const { supabase, householdId, actorId } = membership
   const { restock } = await searchParams
@@ -44,7 +50,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
       : { data: null, error: null }
 
     return (
-      <>
+      <PantryPage section="shopping-list">
         <Link href="/shopping-list" className="block underline">
           Back to shopping list
         </Link>
@@ -67,7 +73,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
             />
           </>
         )}
-      </>
+      </PantryPage>
     )
   }
 
@@ -84,7 +90,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
       .limit(1000)
 
     if (error) {
-      return <p role="alert">Unable to load your shopping list. Reload the page to try again.</p>
+      return <ShoppingListError />
     }
 
     const lastProduct = data.at(-1)
@@ -103,9 +109,8 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
   const categories = Map.groupBy(products, (product) => product.category)
 
   return (
-    <>
-      <PantryHero title="Shopping list">
-        <p>{products.length} {products.length === 1 ? 'product' : 'products'}</p>
+    <PantryPage section="shopping-list" shoppingCount={products.length}>
+      <PantryHero title="Shopping list" count={products.length}>
         <Link href="/inventory">View inventory</Link>
       </PantryHero>
       {products.length === 0 && <p>Your shopping list is empty.</p>}
@@ -137,6 +142,6 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
           </ul>
         </section>
       ))}
-    </>
+    </PantryPage>
   )
 }

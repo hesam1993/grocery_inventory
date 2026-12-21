@@ -4,15 +4,19 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
 import type { ReactNode } from 'react'
 
+import styles from './pantry.module.css'
+
 type RefreshState =
   | { status: 'idle' | 'paused' | 'offline' | 'checking' | 'failed' }
   | { status: 'refreshing'; previous: string; scope: string }
 
 export function HouseholdView({
+  loginPath,
   children,
   scope,
   version,
 }: {
+  loginPath: string
   children: ReactNode
   scope: string | null
   version: string
@@ -67,7 +71,7 @@ export function HouseholdView({
 
       if (request.current !== controller) return
       if (response.status === 401) {
-        window.location.replace('/login')
+        window.location.replace(loginPath)
         return
       }
       if (!response.ok) throw new Error('Household verification failed')
@@ -97,7 +101,7 @@ export function HouseholdView({
       window.clearTimeout(timeout)
       if (request.current === controller) request.current = null
     }
-  }, [hide, router])
+  }, [hide, loginPath, router])
 
   useLayoutEffect(() => {
     const visibilityChanged = () => {
@@ -165,7 +169,7 @@ export function HouseholdView({
       )}
       <div key={retained.scope} ref={content} hidden={!visible}>
         {retained.children}
-        <div className="mx-auto w-[92%] max-w-280 py-3">
+        <div className={styles.refresh}>
           <button type="button" className="min-h-11 cursor-pointer text-sm underline" onClick={refresh}>
             Refresh household
           </button>

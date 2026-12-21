@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
-import { PantryHero } from '@/src/features/households/components/pantry-header'
+import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
@@ -16,10 +16,10 @@ const productId = z.coerce.number().int().positive()
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading inventory…</p>}>
-      <VerifiedHousehold section="inventory">
-        <main className="mx-auto max-w-lg space-y-4 p-6">
+      <VerifiedHousehold>
+        <PantryPage section="inventory">
           <Inventory searchParams={searchParams} />
-        </main>
+        </PantryPage>
       </VerifiedHousehold>
     </Suspense>
   )
@@ -147,8 +147,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
 
   return (
     <>
-      <PantryHero title={archived ? 'Archived products' : 'Kitchen inventory'}>
-        <p>{products.length} {products.length === 1 ? 'product' : 'products'}</p>
+      <PantryHero title={archived ? 'Archived products' : 'Kitchen inventory'} count={products.length}>
         {!archived && (
           <Link href="/inventory?add=1">
             <Plus size={21} aria-hidden /> Add product

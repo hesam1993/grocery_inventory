@@ -8,7 +8,7 @@ import { CreateHouseholdForm } from '@/src/features/households/components/create
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
-import { PantryHero } from '@/src/features/households/components/pantry-header'
+import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
@@ -17,10 +17,10 @@ import type { Database } from '@/src/types/database.types'
 export default function HomePage() {
   return (
     <Suspense fallback={<p className="p-6">Loading your dashboard…</p>}>
-      <VerifiedHousehold section="dashboard">
-        <main className="mx-auto max-w-lg space-y-4 p-6">
+      <VerifiedHousehold>
+        <PantryPage section="dashboard">
           <Dashboard />
-        </main>
+        </PantryPage>
       </VerifiedHousehold>
     </Suspense>
   )

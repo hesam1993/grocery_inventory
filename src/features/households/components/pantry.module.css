@@ -7,8 +7,16 @@
   outline: 3px solid #1972c3;
   outline-offset: 3px;
 }
+.refresh,
+.inner,
 .pantry main {
   width: min(1120px, 92%);
+  margin-inline: auto;
+}
+.refresh {
+  padding-block: 12px;
+}
+.pantry main {
   max-width: none;
   padding: 28px 0;
   overflow-wrap: anywhere;
@@ -31,9 +39,7 @@
   gap: 9px;
 }
 .inner {
-  width: min(1120px, 92%);
   min-height: 76px;
-  margin: auto;
   justify-content: space-between;
   color: #124b31;
   font-size: 15px;
