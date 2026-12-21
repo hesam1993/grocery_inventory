@@ -8,10 +8,10 @@ import { VerifiedHousehold } from '@/src/features/households/components/verified
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
 import { parseQuantity, stockUnits } from '@/src/features/products/stock-units'
-import { ProductPicture } from '@/src/features/products/product-picture'
+import { ProductSummary, type StockStatus } from '@/src/features/products/product-summary'
 import { StockPanel } from '@/src/features/products/stock-panel'
 
-import styles from './inventory.module.css'
+import styles from '@/src/features/products/product-list.module.css'
 
 const productSettings =
   'id, name, category_id, unit, unit_locked, min_quantity::text, target_quantity::text'
@@ -135,17 +135,11 @@ async function ProductDetails({
   )
 }
 
-const statusLabels = {
-  available: 'In stock',
-  low: 'Running low',
-  empty: 'Out of stock',
-}
-
 function stockStatus(product: {
   quantity: string
   min_quantity: string | null
   unit: string
-}): keyof typeof statusLabels {
+}): StockStatus {
   const unit = stockUnits.find((unit) => unit === product.unit)
   if (!unit) throw new Error('Unsupported stock unit')
   const quantity = parseQuantity(product.quantity, unit)!
@@ -211,7 +205,11 @@ async function InventoryList({
       <PantryHero
         title={archived ? 'Archived products' : 'Kitchen inventory'}
         count={products.length}
-        restock={restock}
+        summary={
+          restock === undefined
+            ? undefined
+            : `${restock} ${restock === 1 ? 'needs' : 'need'} restocking`
+        }
       >
         {!archived && (
           <Link href="/inventory?add=1">
@@ -232,18 +230,9 @@ async function InventoryList({
         <ul className={styles.rows}>
           {products.map((product) => (
             <li key={product.id}>
-              <span className={styles.picture}>
-                <ProductPicture name={product.name} />
-              </span>
-              <div className={styles.details}>
-                <strong>{product.name}</strong>
-                <span>{product.categories?.name}</span>
-              </div>
-              {product.status && (
-                <span className={styles.badge} data-status={product.status}>
-                  {statusLabels[product.status]}
-                </span>
-              )}
+              <ProductSummary name={product.name} status={product.status}>
+                {product.categories?.name}
+              </ProductSummary>
               <span className={styles.quantity}>
                 {product.quantity} {product.unit}
               </span>

@@ -144,3 +144,34 @@
     padding-right: 6px;
   }
 }
+
+.shopping li {
+  grid-template-columns: 90px minmax(0, 1fr) minmax(132px, 28%) 112px;
+  grid-template-areas: 'picture details badge restock';
+}
+.shopping .details span {
+  display: block;
+  line-height: 1.45;
+  margin-top: 4px;
+  text-wrap: balance;
+}
+.shopping .restock {
+  grid-area: restock;
+  background: #124b31;
+  color: white;
+}
+.shopping .restock:hover {
+  background: #243d30;
+}
+@media (max-width: 880px) {
+  .shopping li {
+    grid-template-columns: 58px minmax(0, 1fr) 120px 108px;
+  }
+}
+@media (max-width: 680px) {
+  .shopping li {
+    grid-template-columns: 48px minmax(0, 1fr) 108px;
+    grid-template-areas: 'picture details details' 'badge badge restock';
+    gap: 12px 8px;
+  }
+}

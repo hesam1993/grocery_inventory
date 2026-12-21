@@ -151,6 +151,57 @@ test('the dashboard links household members to the number of products on their s
   )
 })
 
+test('a fully stocked shopping list shows zero counts and a way back to inventory', async () => {
+  const owner = await person('Stocked Owner')
+  const houseId = await household(owner)
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', { p_opening_quantity: '6' })
+  const html = (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  assert.ok(html.includes('All stocked up'))
+  assert.ok(html.includes('Shopping list (0)'))
+  assert.ok(html.includes('0 products · 0 out of stock · 0 running low'))
+  assert.ok(/href="\/inventory"[^>]*>View inventory/.test(html))
+})
+
+test('shopping rows distinguish missing targets and update after a partial purchase', async () => {
+  const owner = await person('Shopping Member')
+  const houseId = await household(owner)
+  const milk = await add(owner, houseId, 'Whole milk', 'Dairy & eggs', {
+    p_unit: 'L',
+    p_replenish: true,
+    p_minimum: '0.5',
+    p_target: '2',
+  })
+  await add(owner, houseId, 'Loose tea', 'Other')
+  const list = async () => (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  const before = await list()
+  assert.ok(before.includes('2 products · 2 out of stock · 0 running low'))
+  const rows = before.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 2)
+  const [dairy, other] = rows
+  assert.ok(dairy.includes('Whole milk') && dairy.includes('milk.webp'))
+  assert.ok(dairy.includes('0 L left') && dairy.includes('Suggested purchase: 2 L'))
+  assert.ok(dairy.includes('Out of stock') && dairy.includes(`?restock=${milk}`))
+  assert.ok(other.includes('Loose tea') && other.includes('0 each left'))
+  assert.ok(other.includes('Out of stock') && !other.includes('Suggested purchase'))
+  assert.ok(!other.includes('<img'))
+
+  await checked(
+    owner.supabase.rpc('record_stock_movement', {
+      p_household_id: houseId,
+      p_product_id: milk,
+      p_movement_type: 'restock',
+      p_amount: '0.5',
+      p_expected_unit: 'L',
+      p_request_id: randomUUID(),
+    }),
+  )
+  const after = await list()
+  assert.ok(after.includes('Shopping list (2)'))
+  assert.ok(after.includes('2 products · 1 out of stock · 1 running low'))
+  assert.ok(after.includes('Running low') && after.includes('0.5 L left'))
+  assert.ok(after.includes('Suggested purchase: 1.5 L'))
+})
+
 test('the shopping list groups eligible products and recalculates after confirmed purchases', async () => {
   const owner = await person('Shopping Owner')
   const houseId = await household(owner)

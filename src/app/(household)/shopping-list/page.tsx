@@ -1,3 +1,4 @@
+import { Plus, ShoppingBasket } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
@@ -6,6 +7,8 @@ import { shoppingListSignInPath } from '@/src/features/auth/login-destination'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
+import styles from '@/src/features/products/product-list.module.css'
+import { ProductSummary } from '@/src/features/products/product-summary'
 import { StockForm } from '@/src/features/products/stock-form'
 import type { Database } from '@/src/types/database.types'
 
@@ -77,7 +80,8 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
     )
   }
 
-  const products: Database['public']['Views']['shopping_list']['Row'][] = []
+  type ListItem = Database['public']['Views']['shopping_list']['Row']
+  const products: (ListItem & { status: 'empty' | 'low' })[] = []
   let afterId = 0
 
   for (;;) {
@@ -96,7 +100,11 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
     const lastProduct = data.at(-1)
     if (!lastProduct) break
 
-    products.push(...data)
+    for (const product of data) {
+      // The view returns trim_scale(quantity) as text. Positive entries are at or below minimum.
+      if (product.quantity === null) return <ShoppingListError />
+      products.push({ ...product, status: product.quantity === '0' ? 'empty' : 'low' })
+    }
     afterId = lastProduct.id
   }
 
@@ -106,42 +114,50 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
       left.name.localeCompare(right.name) ||
       left.id - right.id,
   )
+  const emptyCount = products.filter((product) => product.status === 'empty').length
   const categories = Map.groupBy(products, (product) => product.category)
 
   return (
     <PantryPage section="shopping-list" shoppingCount={products.length}>
-      <PantryHero title="Shopping list" count={products.length}>
+      <PantryHero
+        title="Shopping list"
+        count={products.length}
+        summary={`${emptyCount} out of stock · ${products.length - emptyCount} running low`}
+      >
         <Link href="/inventory">View inventory</Link>
       </PantryHero>
-      {products.length === 0 && <p>Your shopping list is empty.</p>}
-      {[...categories].map(([category, items]) => (
-        <section key={category} className="space-y-2">
-          <h2 className="text-lg font-semibold">{category}</h2>
-          <ul className="divide-y border-y">
-            {items.map((product) => (
-              <li key={product.id} className="flex items-center justify-between gap-4 py-3">
-                <div>
-                  <p className="font-medium">{product.name}</p>
-                  {product.suggested_quantity === null ? (
-                    <p className="text-sm">Out of stock</p>
-                  ) : (
-                    <p className="text-sm">
-                      {`Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
-                    </p>
-                  )}
-                </div>
-                <Link
-                  href={`/shopping-list?restock=${product.id}`}
-                  aria-label={`Restock ${product.name}`}
-                  className="underline"
-                >
-                  Restock
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      {products.length === 0 && (
+        <div className={styles.empty}>
+          <ShoppingBasket size={34} aria-hidden />
+          <h2 className="text-xl font-semibold">All stocked up</h2>
+        </div>
+      )}
+      <div className="space-y-6">
+        {[...categories].map(([category, items]) => (
+          <section key={category} className="space-y-2">
+            <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
+            <ul className={`${styles.rows} ${styles.shopping}`}>
+              {items.map((product) => (
+                <li key={product.id}>
+                  <ProductSummary name={product.name} status={product.status}>
+                    {`${product.quantity} ${product.unit} left`}
+                    {product.suggested_quantity !== null &&
+                      ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
+                  </ProductSummary>
+                  <Link
+                    href={`/shopping-list?restock=${product.id}`}
+                    aria-label={`Restock ${product.name}`}
+                    className={styles.restock}
+                  >
+                    <Plus size={17} aria-hidden />
+                    Restock
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </PantryPage>
   )
 }
