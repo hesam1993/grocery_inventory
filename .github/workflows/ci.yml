@@ -70,8 +70,11 @@ jobs:
           cd "$RUNNER_TEMP/site"
           skip_if_superseded
           # Build for the stable staging environment without changing the domain.
+          # CI returns a flat object. Agent sessions wrap it in "deployment".
           deployment=$(vc_staging deploy --prod --skip-domain --yes --json \
-            --project "$VERCEL_PROJECT_ID" --meta "ciCommit=$GITHUB_SHA" | jq -er '.deployment.id')
+            --project "$VERCEL_PROJECT_ID" --meta "ciCommit=$GITHUB_SHA" |
+            jq -er '(.id // .deployment.id) | select(startswith("dpl_"))')
+          echo "Staged $deployment for $GITHUB_SHA"
           skip_if_superseded
           vc_staging promote "$deployment" --yes
           vc_staging api "/v9/projects/$VERCEL_PROJECT_ID" | jq -e --arg id "$deployment" \
