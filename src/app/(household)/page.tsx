@@ -8,6 +8,7 @@ import { CreateHouseholdForm } from '@/src/features/households/components/create
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
+import { PantryHero } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
@@ -16,7 +17,7 @@ import type { Database } from '@/src/types/database.types'
 export default function HomePage() {
   return (
     <Suspense fallback={<p className="p-6">Loading your dashboard…</p>}>
-      <VerifiedHousehold>
+      <VerifiedHousehold section="dashboard">
         <main className="mx-auto max-w-lg space-y-4 p-6">
           <Dashboard />
         </main>
@@ -40,9 +41,13 @@ async function Dashboard() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">
-        {household ? household.name : 'Create a household'}
-      </h1>
+      {household ? (
+        <PantryHero title={household.name}>
+          <Link href="/inventory">View inventory</Link>
+        </PantryHero>
+      ) : (
+        <h1 className="text-2xl font-semibold">Create a household</h1>
+      )}
       <p>Welcome, {claims.email}</p>
       {!household && (
         <>
@@ -57,10 +62,6 @@ async function Dashboard() {
       )}
       {household && membership && (
         <>
-          <nav className="flex flex-wrap gap-4" aria-label="Household">
-            <Link href="/inventory" className="underline">Inventory</Link>
-            <ShoppingListLink householdId={household.id} />
-          </nav>
           <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
           <MemberList householdId={household.id} canManage={isOwner} />
         </>
@@ -73,20 +74,6 @@ async function Dashboard() {
       )}
       <LogoutButton />
     </>
-  )
-}
-
-async function ShoppingListLink({ householdId }: { householdId: number }) {
-  const supabase = await createClient()
-  const { count, error } = await supabase
-    .from('shopping_list')
-    .select('id', { count: 'exact', head: true })
-    .eq('house_id', householdId)
-
-  return (
-    <Link href="/shopping-list" className="underline">
-      {error || count === null ? 'Shopping list' : `Shopping list (${count})`}
-    </Link>
   )
 }
 

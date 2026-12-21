@@ -1,0 +1,75 @@
+import { ChevronDown, House, ShoppingBasket } from 'lucide-react'
+import Image from 'next/image'
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+
+import { getHouseholdAccess } from '../access'
+import styles from './pantry.module.css'
+
+export type PantrySection = 'dashboard' | 'inventory' | 'shopping-list'
+
+function initials(name: unknown, email?: string) {
+  const words = typeof name === 'string' ? name.trim().split(/\s+/) : []
+  const first = words[0] || email || ''
+  const last = words.length > 1 ? words.at(-1)! : ''
+  return ((Array.from(first)[0] ?? '') + (Array.from(last)[0] ?? '')).toUpperCase() || '?'
+}
+
+export async function PantryHeader({ section }: { section: PantrySection }) {
+  const access = await getHouseholdAccess()
+  if (access.status !== 'verified' || !access.membership?.households) return null
+
+  const { claims, membership, supabase } = access
+  const name = membership.households.name
+  const { count, error } = await supabase
+    .from('shopping_list')
+    .select('id', { count: 'exact', head: true })
+    .eq('house_id', membership.house_id)
+  const total = error ? null : count
+
+  return (
+    <header className={styles.bar}>
+      <div className={styles.inner}>
+        <div className={styles.brand}>
+          <ShoppingBasket size={34} strokeWidth={2.4} aria-hidden />
+          My Pantry
+        </div>
+        <nav aria-label="Household">
+          <Link href="/inventory" aria-current={section === 'inventory' ? 'page' : undefined}>
+            Inventory
+          </Link>
+          <Link
+            href="/shopping-list"
+            aria-current={section === 'shopping-list' ? 'page' : undefined}
+            aria-label={
+              total === null ? 'Shopping list, count unavailable' : `Shopping list (${total})`
+            }
+          >
+            Shopping list <span>{total ?? '–'}</span>
+          </Link>
+        </nav>
+        <Link
+          className={styles.house}
+          href="/"
+          aria-label={`Household dashboard, ${name}`}
+          aria-current={section === 'dashboard' ? 'page' : undefined}
+        >
+          <House size={20} aria-hidden />
+          <span>{name}</span>
+          <ChevronDown size={16} aria-hidden />
+          <b aria-hidden>{initials(claims.user_metadata?.name, claims.email)}</b>
+        </Link>
+      </div>
+    </header>
+  )
+}
+
+export function PantryHero({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className={styles.hero}>
+      <Image src="/pantry/market.webp" alt="" width={1100} height={550} unoptimized />
+      <h1>{title}</h1>
+      {children}
+    </div>
+  )
+}

@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { z } from 'zod'
 
 import { shoppingListSignInPath } from '@/src/features/auth/login-destination'
+import { PantryHero } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { StockForm } from '@/src/features/products/stock-form'
@@ -13,11 +14,8 @@ const productId = z.coerce.number().int().positive()
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
-      <VerifiedHousehold loginPath={shoppingListSignInPath}>
+      <VerifiedHousehold section="shopping-list" loginPath={shoppingListSignInPath}>
         <main className="mx-auto max-w-lg space-y-4 p-6">
-          <Link href="/" className="underline">
-            Household dashboard
-          </Link>
           <ShoppingList searchParams={searchParams} />
         </main>
       </VerifiedHousehold>
@@ -106,7 +104,10 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Shopping list</h1>
+      <PantryHero title="Shopping list">
+        <p>{products.length} {products.length === 1 ? 'product' : 'products'}</p>
+        <Link href="/inventory">View inventory</Link>
+      </PantryHero>
       {products.length === 0 && <p>Your shopping list is empty.</p>}
       {[...categories].map(([category, items]) => (
         <section key={category} className="space-y-2">

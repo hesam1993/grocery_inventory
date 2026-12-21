@@ -63,6 +63,23 @@ async function add({ supabase }, houseId, name, category, stock) {
   )
 }
 
+test('pantry navigation follows the signed-in household across sections and direct links', async () => {
+  const owner = await person('Pantry Owner')
+  const houseId = await household(owner)
+  const inventory = await owner.page('/inventory')
+  assert.ok(inventory.includes('My Pantry'), 'Expected the pantry header')
+  assert.ok(inventory.includes('Shopping tests') && inventory.includes('>PO<'))
+  assert.ok(inventory.includes('Shopping list (0)'))
+  assert.ok(/<a [^>]*aria-current="page"[^>]*>Inventory<\/a>/.test(inventory))
+
+  const id = await add(owner, houseId, 'Test bread', 'Bread & bakery')
+  const purchase = await owner.page(`/shopping-list?restock=${id}`)
+  assert.ok(/<a [^>]*aria-current="page"[^>]*>Shopping list/.test(purchase))
+  assert.ok(purchase.includes('Shopping list (1)'))
+  assert.ok(purchase.includes('href="/"') && purchase.includes('href="/inventory"'))
+  assert.ok(purchase.includes('Refresh household') && purchase.includes('Installation help'))
+})
+
 test('the dashboard links household members to the number of products on their shopping list', async () => {
   const owner = await person('Shopping Owner')
   const member = await person('Shopping Member')
@@ -83,7 +100,7 @@ test('the dashboard links household members to the number of products on their s
 
   const dashboard = await member.page('/')
   assert.ok(
-    /href="\/shopping-list"[^>]*>Shopping list \(1\)/.test(dashboard),
+    /<a [^>]*aria-label="Shopping list \(1\)"[^>]*href="\/shopping-list"/.test(dashboard),
     'Expected a shopping-list link with one item',
   )
 })

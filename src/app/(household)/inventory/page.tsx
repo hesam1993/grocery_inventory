@@ -1,7 +1,9 @@
+import { Plus } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
+import { PantryHero } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
@@ -14,11 +16,8 @@ const productId = z.coerce.number().int().positive()
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
     <Suspense fallback={<p className="p-6">Loading inventory…</p>}>
-      <VerifiedHousehold>
+      <VerifiedHousehold section="inventory">
         <main className="mx-auto max-w-lg space-y-4 p-6">
-          <Link href="/" className="underline">
-            Household dashboard
-          </Link>
           <Inventory searchParams={searchParams} />
         </main>
       </VerifiedHousehold>
@@ -148,14 +147,14 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
 
   return (
     <>
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">{archived ? 'Archived products' : 'Inventory'}</h1>
+      <PantryHero title={archived ? 'Archived products' : 'Kitchen inventory'}>
+        <p>{products.length} {products.length === 1 ? 'product' : 'products'}</p>
         {!archived && (
-          <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
-            Add product
+          <Link href="/inventory?add=1">
+            <Plus size={21} aria-hidden /> Add product
           </Link>
         )}
-      </div>
+      </PantryHero>
       <Link
         href={archived ? '/inventory' : '/inventory?archived=1'}
         className="inline-block underline"

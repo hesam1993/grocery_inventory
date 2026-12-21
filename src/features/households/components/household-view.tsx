@@ -147,13 +147,7 @@ export function HouseholdView({
 
   return (
     <>
-      {visible ? (
-        <div className="mx-auto w-full max-w-lg px-6 pt-3">
-          <button type="button" className="text-sm underline" onClick={refresh}>
-            Refresh household
-          </button>
-        </div>
-      ) : (
+      {!visible && (
         <section className="mx-auto w-full max-w-lg space-y-3 p-6">
           <p role="status">
             {checking
@@ -171,6 +165,11 @@ export function HouseholdView({
       )}
       <div key={retained.scope} ref={content} hidden={!visible}>
         {retained.children}
+        <div className="mx-auto w-[92%] max-w-280 py-3">
+          <button type="button" className="min-h-11 cursor-pointer text-sm underline" onClick={refresh}>
+            Refresh household
+          </button>
+        </div>
       </div>
     </>
   )
