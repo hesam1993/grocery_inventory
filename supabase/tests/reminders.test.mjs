@@ -236,7 +236,8 @@ test('concurrent jobs retry an ambiguous send once with the same payload and fol
   assert.deepEqual(to, recipients)
   assert.match(text, /1 item is on your grocery shopping list/)
   assert.match(text, /https:\/\/groceries\.example\.test\/shopping-list/)
-  assert.doesNotMatch(text, /Private product name/)
+  assert.match(text, /Out of stock\n- Private product name\n/)
+  assert.doesNotMatch(text, /Running low/)
   assert.equal(await claim('2026-03-29T16:00:00Z', recipients), null)
 
   await movement(owner, houseId, product, 'restock', '1')
@@ -429,4 +430,41 @@ test('the paused job claims nothing and staging refuses to run without an allowl
   )
   assert.equal(idle.status, 200)
   assert.equal((await idle.json()).accepted, 0)
+})
+
+test('a grouped digest lists only this household and skips a retry when the same item runs lower', async () => {
+  const owner = await person('Shopping Owner')
+  const { id, house_id: houseId } = await household(owner)
+  await timeZone(owner, id, 'UTC')
+  await consent(owner, id)
+  const outsider = await person('Other Owner')
+  await add(outsider, (await household(outsider)).house_id, { p_name: 'Other household' })
+  await add(owner, houseId, { p_name: 'In stock', p_opening_quantity: '5' })
+  await add(owner, houseId, { p_name: 'Salt' })
+  await add(owner, houseId, {
+    p_name: 'Milk',
+    p_unit: 'L',
+    p_replenish: true,
+    p_minimum: '0.5',
+    p_target: '1.5',
+  })
+  const eggs = await add(owner, houseId, {
+    p_name: 'Eggs',
+    p_replenish: true,
+    p_minimum: '2',
+    p_target: '12',
+    p_opening_quantity: '2',
+  })
+  const recipients = [owner.email]
+  const now = '2026-12-05T18:00:00Z'
+  const delivery = await claimDelivery(now, recipients)
+  assert.equal(delivery.payload.subject, 'You have 3 items to restock')
+  assert.equal(
+    delivery.payload.text.split('\n\nView shopping list:')[0],
+    '3 items are on your grocery shopping list.\n\n' +
+      'Out of stock\n- Milk — Buy 1.5 L\n- Salt\n\nRunning low\n- Eggs — 2 remaining',
+  )
+  await finish(now, delivery, { result: 'retry', outcome: 'timeout', acceptanceUncertain: true })
+  await movement(owner, houseId, eggs, 'consume', '1')
+  assert.deepEqual(await claim('2026-12-05T18:05:00Z', recipients), { status: 'skipped' })
 })

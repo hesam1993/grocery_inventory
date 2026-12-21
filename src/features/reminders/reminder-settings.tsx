@@ -24,7 +24,10 @@ export async function ReminderSettings({
           <p>Reminders are {settings.subscribed ? 'on' : 'off'}.</p>
           {settings.time_zone ? (
             <p>
-              Digests are sent around 6 p.m. in {settings.time_zone} when groceries need attention.
+              With reminders on, you can get one email a day around 6 p.m. in {settings.time_zone}.
+              It lists products by name, shows what’s running low and suggests how much to buy for
+              out-of-stock items with a target. After the first email, we only send another when
+              an item newly qualifies for your shopping list.
             </p>
           ) : (
             <p>A household owner needs to confirm the time zone before members can opt in.</p>

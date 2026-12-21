@@ -21,3 +21,63 @@ jobs:
       - run: npm run typecheck
       - name: Replay migrations, build and run integration tests
         run: bash scripts/check-release.sh
+
+  staging:
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: https://grocery-staging-pied.vercel.app
+    concurrency:
+      group: grocery-staging
+      queue: max
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare the tested source and Vercel CLI
+        run: |
+          mkdir "$RUNNER_TEMP/site"
+          git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/site"
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund vercel@69.6.1
+      - name: Build, promote and verify the current develop commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_V9PGZPU8CtUkge3ABWlmh0tv
+          VERCEL_PROJECT_ID: prj_frtpNyWi937TAVrK4uafTC0EOAND
+        run: |
+          : "${VERCEL_TOKEN:?Set VERCEL_TOKEN in the staging environment}"
+          skip_if_superseded() {
+            local tip
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "::notice::Skipping superseded commit $GITHUB_SHA"
+              exit 0
+            fi
+          }
+          vc_staging() {
+            "$RUNNER_TEMP/cli/node_modules/.bin/vercel" "$@" --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
+          }
+
+          cd "$RUNNER_TEMP/site"
+          skip_if_superseded
+          # Build for the stable staging environment without changing the domain.
+          # CI returns a flat object. Agent sessions wrap it in "deployment".
+          deployment=$(vc_staging deploy --prod --skip-domain --yes --json \
+            --project "$VERCEL_PROJECT_ID" --meta "ciCommit=$GITHUB_SHA" |
+            jq -er '(.id // .deployment.id) | select(startswith("dpl_"))')
+          echo "Staged $deployment for $GITHUB_SHA"
+          skip_if_superseded
+          vc_staging promote "$deployment" --yes
+          vc_staging api "/v9/projects/$VERCEL_PROJECT_ID" | jq -e --arg id "$deployment" \
+            '.targets.production | .id == $id and .meta.ciCommit == env.GITHUB_SHA'
+          curl --fail --silent --show-error --retry 3 --max-time 20 \
+            https://grocery-staging-pied.vercel.app/login | grep -F 'Sign in' > /dev/null

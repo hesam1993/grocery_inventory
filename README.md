@@ -46,7 +46,7 @@ and receipt of the password-change notice.
 Apply the reminder migrations and deploy the `reminder-digests` Edge Function to each
 Supabase project. The five-minute Cron job calls the function only when both Vault entries
 are present. Set `grocery_reminder_project_url` to that project's base URL and
-`grocery_reminder_cron_key` to the Supabase secret API key named `reminder-cron`.
+`grocery_reminder_cron_key` to the Supabase secret API key named `reminder_cron`.
 
 Set these Edge Function secrets in each project:
 
@@ -61,6 +61,10 @@ Set these Edge Function secrets in each project:
 
 Owners confirm the household time zone before members can subscribe. New deliveries
 start between 6 and 7 p.m. in that time zone. Temporary failures can retry until midnight.
+Each digest includes the full current shopping list. Out-of-stock products show the
+suggested purchase when a target exists. Products running low show the quantity left.
+Product names and quantities appear in email and in the private delivery payload.
+Changes to the displayed list invalidate pending retries.
 Before rollout, verify staging allowlist enforcement and the pause control with synthetic
 accounts. Inspect Cron runs, the Edge Function outcome counts, and the private
 `reminder_deliveries` status and provider ID. Use the Resend dashboard to check inbox delivery
@@ -95,7 +99,31 @@ the disposable copy. It removes that stack on exit. Rebuild before using `npm st
 with your regular database. For local troubleshooting use `bash scripts/check-release.sh --webpack`.
 
 GitHub Actions runs these checks on pushes, pull requests and manual dispatch with
-Node 24. CI needs no hosted credentials and performs no deployment.
+Node 24. The checks run without hosted credentials.
+
+### Automatic staging deployments
+
+After a push to `develop` passes the release job, the staging job builds the tested
+commit on Vercel. Deployments run one at a time and skip superseded commits before
+upload and again before switching the staging URL. Pull requests, manual runs and other branches run checks only.
+
+- In GitHub Settings → Environments, restrict `staging` to the `develop` branch.
+  Add `VERCEL_TOKEN` as an environment secret with the narrowest available access
+  to the staging team. Rotate it there before expiry. Review changes to the
+  workflow before pushing to `develop`, since that branch can use the credential.
+- The team and project IDs in `.github/workflows/ci.yml` pin the target to
+  `grocery-staging`. Vercel's `--prod` assigns that project's stable staging URL.
+  Keep the project's Git integration disconnected to avoid duplicate builds.
+  Manage app variables in Vercel. Supabase migrations, functions, Auth settings
+  and production deployments remain separate.
+- Verify the staging job, the deployment's `ciCommit` metadata and the
+  [staging login page](https://grocery-staging-pied.vercel.app/login). If the job
+  fails after deployment, check the active deployment before retrying. Re-run
+  failed jobs on the current push after fixing credentials or transient errors.
+- To roll back, pause pushes, check for in-flight deployments and use the Vercel
+  dashboard for `grocery-staging` to promote the previous compatible deployment.
+  Verify login and household access. Revert or fix the change on `develop` before
+  resuming pushes. A rollback does not change the database.
 
 ## Release runbook
 
