@@ -135,13 +135,23 @@ async function ProductDetails({
   )
 }
 
-function stockStatus(product: { quantity: string; min_quantity: string | null; unit: string }) {
+const statusLabels = {
+  available: 'In stock',
+  low: 'Running low',
+  empty: 'Out of stock',
+}
+
+function stockStatus(product: {
+  quantity: string
+  min_quantity: string | null
+  unit: string
+}): keyof typeof statusLabels {
   const unit = stockUnits.find((unit) => unit === product.unit)
   if (!unit) throw new Error('Unsupported stock unit')
   const quantity = parseQuantity(product.quantity, unit)!
-  if (quantity.thousandths === BigInt(0)) return 'Out of stock'
+  if (quantity.thousandths === BigInt(0)) return 'empty'
   const minimum = parseQuantity(product.min_quantity, unit)
-  return minimum && quantity.thousandths <= minimum.thousandths ? 'Running low' : 'In stock'
+  return minimum && quantity.thousandths <= minimum.thousandths ? 'low' : 'available'
 }
 
 async function InventoryList({
@@ -195,7 +205,7 @@ async function InventoryList({
 
   const restock = archived
     ? undefined
-    : products.filter((product) => product.status !== 'In stock').length
+    : products.filter((product) => product.status !== 'available').length
   return (
     <PantryPage section="inventory" shoppingCount={restock}>
       <PantryHero
@@ -231,7 +241,7 @@ async function InventoryList({
               </div>
               {product.status && (
                 <span className={styles.badge} data-status={product.status}>
-                  {product.status}
+                  {statusLabels[product.status]}
                 </span>
               )}
               <span className={styles.quantity}>

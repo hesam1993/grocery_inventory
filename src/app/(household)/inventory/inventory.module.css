@@ -99,11 +99,11 @@
   height: 7px;
   background: currentColor;
 }
-.badge[data-status='Running low'] {
+.badge[data-status='low'] {
   background: #fff1cd;
   color: #874900;
 }
-.badge[data-status='Out of stock'] {
+.badge[data-status='empty'] {
   background: #ffe6de;
   color: #a1321b;
 }
