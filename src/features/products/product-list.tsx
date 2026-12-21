@@ -131,67 +131,79 @@ export function ProductList({
           </button>
         </div>
       ) : shopping ? (
-        <div className="space-y-6">
-          {[...Map.groupBy(visible, (product) => product.category)].map(([category, items]) => (
-            <section key={category} className="space-y-2">
-              <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
-              <ul className={`${styles.rows} ${styles.shopping}`}>
-                {items.map((product) => (
-                  <li key={product.id}>
-                    <ProductSummary name={product.name} status={product.status}>
-                      {`${product.quantity} ${product.unit} left`}
-                      {product.suggested_quantity != null &&
-                        ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
-                    </ProductSummary>
-                    <Link
-                      href={`/shopping-list?restock=${product.id}`}
-                      aria-label={`Restock ${product.name}`}
-                      className={styles.restock}
-                    >
-                      <Plus size={17} aria-hidden />
-                      Restock
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+        <ShoppingRows products={visible} />
       ) : (
-        <ul className={styles.rows}>
-          {visible.map((product) => (
-            <li key={product.id}>
-              <ProductSummary name={product.name} status={product.status}>
-                {product.category}
-              </ProductSummary>
-              <span className={styles.quantity}>
-                {product.quantity} {product.unit}
-              </span>
-              <Link
-                href={`/inventory?stock=${product.id}`}
-                aria-label={
-                  archived
-                    ? `View archived product ${product.name}`
-                    : `Manage stock for ${product.name}`
-                }
-                className={styles.stock}
-              >
-                <History size={17} aria-hidden />
-                <span>{archived ? 'View' : 'Stock'}</span>
-              </Link>
-              {!archived && (
-                <Link
-                  href={`/inventory?edit=${product.id}`}
-                  aria-label={`Edit ${product.name}`}
-                  className={styles.edit}
-                >
-                  <Pencil size={18} aria-hidden />
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
+        <InventoryRows products={visible} archived={archived} />
       )}
     </>
+  )
+}
+
+function ShoppingRows({ products }: { products: Product[] }) {
+  return (
+    <div className="space-y-6">
+      {[...Map.groupBy(products, (product) => product.category)].map(([category, items]) => (
+        <section key={category} className="space-y-2">
+          <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
+          <ul className={`${styles.rows} ${styles.shopping}`}>
+            {items.map((product) => (
+              <li key={product.id}>
+                <ProductSummary name={product.name} status={product.status}>
+                  {`${product.quantity} ${product.unit} left`}
+                  {product.suggested_quantity != null &&
+                    ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
+                </ProductSummary>
+                <Link
+                  href={`/shopping-list?restock=${product.id}`}
+                  aria-label={`Restock ${product.name}`}
+                  className={styles.restock}
+                >
+                  <Plus size={17} aria-hidden />
+                  Restock
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function InventoryRows({ products, archived }: { products: Product[]; archived: boolean }) {
+  return (
+    <ul className={styles.rows}>
+      {products.map((product) => (
+        <li key={product.id}>
+          <ProductSummary name={product.name} status={product.status}>
+            {product.category}
+          </ProductSummary>
+          <span className={styles.quantity}>
+            {product.quantity} {product.unit}
+          </span>
+          <Link
+            href={`/inventory?stock=${product.id}`}
+            aria-label={
+              archived
+                ? `View archived product ${product.name}`
+                : `Manage stock for ${product.name}`
+            }
+            className={styles.stock}
+          >
+            <History size={17} aria-hidden />
+            <span>{archived ? 'View' : 'Stock'}</span>
+          </Link>
+          {!archived && (
+            <Link
+              href={`/inventory?edit=${product.id}`}
+              aria-label={`Edit ${product.name}`}
+              className={styles.edit}
+            >
+              <Pencil size={18} aria-hidden />
+            </Link>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }

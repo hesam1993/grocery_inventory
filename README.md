@@ -98,6 +98,10 @@ against the production server and local mail inbox. It raises Auth rate limits o
 the disposable copy. It removes that stack on exit. Rebuild before using `npm start`
 with your regular database. For local troubleshooting use `bash scripts/check-release.sh --webpack`.
 
+To include the signed-in search and filter checks at a 320 px viewport, run
+`CHECK_CHROME=1 bash scripts/check-release.sh` with Google Chrome installed.
+Playwright Core uses the local browser and the disposable household.
+
 GitHub Actions runs these checks on pushes, pull requests and manual dispatch with
 Node 24. The checks run without hosted credentials.
 

@@ -299,3 +299,81 @@ test('the shopping list groups eligible products and recalculates after confirme
   )
   assert.match(await owner.page('/'), /Shopping list \(3\)/)
 })
+
+test(
+  'members can combine filters and reset them across pantry sections',
+  {
+    skip: process.env.CHECK_CHROME !== '1' && 'Set CHECK_CHROME=1 with Chrome installed',
+  },
+  async (t) => {
+    const { chromium } = await import('playwright-core')
+    const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
+    const houseId = await household(owner)
+    const browser = await chromium.launch({ channel: 'chrome' })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
+    page.setDefaultTimeout(10000)
+    await page.context().addCookies(
+      owner
+        .cookie()
+        .split('; ')
+        .map((pair) => {
+          const split = pair.indexOf('=')
+          return { name: pair.slice(0, split), value: pair.slice(split + 1), url: app }
+        }),
+    )
+    await page.goto(new URL('/inventory', app).href)
+    await page.getByText('Your inventory is empty.').waitFor()
+    const low = { p_opening_quantity: '1', p_replenish: true, p_minimum: '1', p_target: '3' }
+    await add(owner, houseId, 'Whole milk', 'Dairy & eggs', low)
+    await add(owner, houseId, 'Eggs', 'Dairy & eggs', low)
+    await add(owner, houseId, 'Chocolate milk', 'Dairy & eggs')
+    await add(owner, houseId, 'Oat milk', 'Drinks')
+    await page.reload({ waitUntil: 'networkidle' })
+    const search = page.getByRole('searchbox')
+    const category = page.getByRole('combobox', { name: 'Category' })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const rows = page.getByRole('listitem')
+    const nav = page.getByRole('navigation', { name: 'Household' })
+    await search.fill('  MILk  ')
+    assert.equal(await rows.count(), 3)
+    await category.selectOption({ label: 'Dairy & eggs' })
+    assert.equal(await rows.count(), 2)
+    await category.focus()
+    for (const name of [
+      'All products (4)',
+      'In stock (0)',
+      'Running low (2)',
+      'Out of stock (2)',
+    ]) {
+      await page.keyboard.press('Tab')
+      assert.ok(
+        await button(name).evaluate(
+          (el) => el === document.activeElement && el.scrollWidth <= el.clientWidth + 1,
+        ),
+      )
+      await page.keyboard.press('Space')
+      assert.equal(await button(name).getAttribute('aria-pressed'), 'true')
+    }
+    assert.equal(await rows.count(), 1)
+    await rows.getByText('Chocolate milk').waitFor()
+    await button('In stock (0)').click()
+    await page.getByRole('heading', { name: 'No matching products' }).waitFor()
+    await button('Clear filters').click()
+    assert.equal(await rows.count(), 4)
+    assert.equal(await search.inputValue(), '')
+    assert.equal(await category.inputValue(), '')
+    await search.fill('eggs')
+    await nav.getByRole('link', { name: 'Shopping list (4)' }).click()
+    await page.waitForURL('**/shopping-list')
+    assert.equal(await search.inputValue(), '')
+    await search.fill('milk')
+    await category.selectOption({ label: 'Drinks' })
+    assert.equal(await rows.count(), 1)
+    await rows.getByText('Oat milk').waitFor()
+    await nav.getByRole('link', { name: 'Inventory' }).click()
+    await page.waitForURL('**/inventory')
+    assert.equal(await search.inputValue(), '')
+    assert.equal(await rows.count(), 4)
+  },
+)
