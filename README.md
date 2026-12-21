@@ -99,7 +99,7 @@ Node 24. CI needs no hosted credentials and performs no deployment.
 
 ## Release runbook
 
-Use [issue #24](https://github.com/hesam1993/grocery_inventory/issues/24) to track the
+Use [issue #31](https://github.com/hesam1993/grocery_inventory/issues/31) to track the
 release. Record the commit SHA, CI run, environment, date, tester, expected and actual
 result, redacted evidence and unresolved blockers for each gate. Keep addresses,
 invitation and recovery links, keys and household data out of the evidence.
@@ -111,16 +111,22 @@ invitation and recovery links, keys and household data out of the evidence.
    separate Supabase and Vercel projects per environment with stable HTTPS origins.
    Disable automatic production publishing from Git. Keep signup closed and digests
    paused during setup.
-2. On the reviewed SHA, compare the target project reference with the environment
-   record. From a dedicated checkout run the following for **staging first**.
-   Review the migration list and dry run before applying. Stop on unexpected drift.
+2. On the reviewed SHA, run `npm ci` and sign in with `npx supabase login`.
+   Set `PROJECT_REF` to the **staging** project reference and check it against the
+   environment record. Use the pinned CLI to preview changes from a dedicated checkout.
 
    ```sh
-   npx supabase link --project-ref "${PROJECT_REF:?}"
-   npx supabase migration list --linked
-   npx supabase db push --linked --dry-run
-   npx supabase db push --linked
-   npx supabase functions deploy reminder-digests --project-ref "$PROJECT_REF"
+   npx supabase migration list --remote="${PROJECT_REF:?}"
+   npx supabase db push --remote="${PROJECT_REF:?}" --dry-run
+   ```
+
+   Review the migration history and dry run. Stop on unexpected drift. After
+   confirming the target and pending changes, apply them in the same shell.
+
+   ```sh
+   npx supabase db push --remote="${PROJECT_REF:?}"
+   npx supabase migration list --remote="${PROJECT_REF:?}"
+   npx supabase functions deploy reminder-digests --remote="${PROJECT_REF:?}"
    ```
 
 3. Follow the hosted email and digest setup above for each project. Verify sender
@@ -172,7 +178,9 @@ invitation and recovery links, keys and household data out of the evidence.
   Otherwise rehearse a forward migration on staging. Recheck access and stock history
   before the owner resumes service.
 - After product blockers close, obtain owner sign-off on the exact staging-tested
-  SHA. Repeat the deployment steps for production with signup closed. Enforce a
+  SHA. In a fresh shell set `PROJECT_REF` to the separate production project,
+  verify it against the production record and repeat the preview and deployment
+  steps with signup closed. Enforce a
   pilot email allowlist at Auth signup and verify rejection outside the list.
   Record separate owner approval for the restricted pilot rollout before admitting
   either real household. Have both households register through the restricted flow.

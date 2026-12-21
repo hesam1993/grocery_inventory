@@ -1,6 +1,4 @@
-import type { NextRequest } from 'next/server'
-
-import { authRedirect } from '@/src/features/auth/account-recovery'
+import { authRedirect, isSameOrigin } from '@/src/features/auth/account-recovery'
 import {
   invitationDestination,
   invitationFromConfirmation,
@@ -8,11 +6,14 @@ import {
 import { createAuthAdmin, createAuthClient } from '@/src/lib/supabase/auth-only'
 import { createClient } from '@/src/lib/supabase/server'
 
-export async function GET(request: NextRequest) {
-  const tokenHash = request.nextUrl.searchParams.get('token_hash')
-  const type = request.nextUrl.searchParams.get('type')
+export async function POST(request: Request) {
   const failed = () => authRedirect('/auth/confirm/error')
-  if (!tokenHash || (type !== 'email' && type !== 'signup')) return failed()
+  if (!isSameOrigin(request)) return failed()
+
+  const form = await request.formData()
+  const tokenHash = form.get('token_hash')
+  const redirectTo = form.get('redirect_to')
+  if (typeof tokenHash !== 'string' || !tokenHash) return failed()
 
   try {
     const admin = createAuthAdmin()
@@ -39,6 +40,6 @@ export async function GET(request: NextRequest) {
     return failed()
   }
 
-  const invitation = invitationFromConfirmation(request.nextUrl.searchParams.get('redirect_to'))
+  const invitation = invitationFromConfirmation(typeof redirectTo === 'string' ? redirectTo : null)
   return authRedirect(invitationDestination(invitation))
 }
