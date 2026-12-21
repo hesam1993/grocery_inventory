@@ -80,6 +80,52 @@ test('pantry navigation follows the signed-in household across sections and dire
   assert.ok(purchase.includes('Refresh household') && purchase.includes('Installation help'))
 })
 
+test('active inventory counts each eligible product once and distinguishes zero from low stock', async () => {
+  const owner = await person('Inventory Owner')
+  const houseId = await household(owner)
+  const inventory = async () => (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  const empty = await inventory()
+  assert.ok(empty.includes('Your inventory is empty.'))
+  assert.ok(empty.includes('0 products · 0 need restocking'))
+
+  const settings = { p_replenish: true, p_minimum: '1', p_target: '3' }
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', settings)
+  await add(owner, houseId, 'Olive oil', 'Pantry', {
+    ...settings,
+    p_unit: 'L',
+    p_opening_quantity: '0.125',
+  })
+  await add(owner, houseId, 'Bananas', 'Fruit & vegetables', {
+    ...settings,
+    p_opening_quantity: '1',
+  })
+  await add(owner, houseId, 'Coffee beans', 'Pantry', { p_opening_quantity: '1' })
+  await add(owner, houseId, 'Spaghetti', 'Pantry', { ...settings, p_opening_quantity: '2' })
+  await add(owner, houseId, 'Mystery item', 'Other')
+
+  const html = await inventory()
+  assert.ok(html.includes('6 products · 4 need restocking'))
+  assert.ok(html.includes('Shopping list (4)'))
+  const rows = html.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 6)
+  for (const [name, status] of [
+    ['Eggs', 'Out of stock'],
+    ['Mystery item', 'Out of stock'],
+    ['Bananas', 'Running low'],
+    ['Olive oil', 'Running low'],
+    ['Coffee beans', 'In stock'],
+    ['Spaghetti', 'In stock'],
+  ]) {
+    assert.ok(
+      rows.some((row) => row.includes(name) && row.includes(status)),
+      name,
+    )
+  }
+  assert.ok(rows.some((row) => row.includes('Olive oil') && row.includes('0.125 L')))
+  assert.ok(rows.some((row) => row.includes('Eggs') && row.includes('eggs.webp')))
+  assert.ok(rows.some((row) => row.includes('Mystery item') && !row.includes('<img')))
+})
+
 test('the dashboard links household members to the number of products on their shopping list', async () => {
   const owner = await person('Shopping Owner')
   const member = await person('Shopping Member')
@@ -128,6 +174,13 @@ test('the shopping list groups eligible products and recalculates after confirme
       p_request_id: randomUUID(),
     }),
   )
+
+  const active = (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  assert.ok(active.includes('3 products · 3 need restocking'))
+  assert.ok(!active.includes('Archived Shopping Food'))
+  const archive = await owner.page('/inventory?archived=1')
+  assert.ok(archive.includes('View archived product Archived Shopping Food'))
+  assert.ok(archive.includes('Shopping list (3)'))
 
   const list = await owner.page('/shopping-list')
   assert.match(list, /<h2[^>]*>Drinks<\/h2>[\s\S]*Shopping Juice[\s\S]*<h2[^>]*>Other<\/h2>/)

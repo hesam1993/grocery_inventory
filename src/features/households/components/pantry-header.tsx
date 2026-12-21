@@ -93,10 +93,12 @@ async function PantryHeader({
 export function PantryHero({
   title,
   count,
+  restock,
   children,
 }: {
   title: string
   count?: number
+  restock?: number
   children?: ReactNode
 }) {
   return (
@@ -106,6 +108,7 @@ export function PantryHero({
       {count !== undefined && (
         <p>
           {count} {count === 1 ? 'product' : 'products'}
+          {restock !== undefined && ` · ${restock} ${restock === 1 ? 'needs' : 'need'} restocking`}
         </p>
       )}
       {children}
