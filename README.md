@@ -101,7 +101,7 @@ Node 24. The checks run without hosted credentials.
 
 After a push to `develop` passes the release job, the staging job builds the tested
 commit on Vercel. Deployments run one at a time and skip superseded commits before
-upload. Pull requests, manual runs and other branches run checks only.
+upload and again before switching the staging URL. Pull requests, manual runs and other branches run checks only.
 
 - In GitHub Settings → Environments, restrict `staging` to the `develop` branch.
   Add `VERCEL_TOKEN` as an environment secret with the narrowest available access

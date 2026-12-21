@@ -32,7 +32,7 @@ jobs:
       url: https://grocery-staging-pied.vercel.app
     concurrency:
       group: grocery-staging
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v6
         with:
@@ -46,27 +46,35 @@ jobs:
           mkdir "$RUNNER_TEMP/site"
           git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/site"
           npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund vercel@69.6.1
-      - name: Check that the tested commit is still the develop tip
-        id: tip
+      - name: Build, promote and verify the current develop commit
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)
-          if [[ "$tip" != "$GITHUB_SHA" ]]; then
-            echo "::notice::Skipping superseded commit $GITHUB_SHA"
-            echo "stale=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Deploy and check the staging login page
-        if: steps.tip.outputs.stale != 'true'
-        env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_V9PGZPU8CtUkge3ABWlmh0tv
+          VERCEL_PROJECT_ID: prj_frtpNyWi937TAVrK4uafTC0EOAND
         run: |
           : "${VERCEL_TOKEN:?Set VERCEL_TOKEN in the staging environment}"
+          skip_if_superseded() {
+            local tip
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "::notice::Skipping superseded commit $GITHUB_SHA"
+              exit 0
+            fi
+          }
+          vc_staging() {
+            "$RUNNER_TEMP/cli/node_modules/.bin/vercel" "$@" --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
+          }
+
           cd "$RUNNER_TEMP/site"
-          # --prod assigns the stable domain of this dedicated staging project.
-          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes \
-            --scope team_V9PGZPU8CtUkge3ABWlmh0tv \
-            --project prj_frtpNyWi937TAVrK4uafTC0EOAND \
-            --meta "ciCommit=$GITHUB_SHA" --token "$VERCEL_TOKEN"
+          skip_if_superseded
+          # Build for the stable staging environment without changing the domain.
+          deployment=$(vc_staging deploy --prod --skip-domain --yes --json \
+            --project "$VERCEL_PROJECT_ID" --meta "ciCommit=$GITHUB_SHA" | jq -er '.deployment.id')
+          skip_if_superseded
+          vc_staging promote "$deployment" --yes
+          vc_staging api "/v9/projects/$VERCEL_PROJECT_ID" | jq -e --arg id "$deployment" \
+            '.targets.production | .id == $id and .meta.ciCommit == env.GITHUB_SHA'
           curl --fail --silent --show-error --retry 3 --max-time 20 \
             https://grocery-staging-pied.vercel.app/login | grep -F 'Sign in' > /dev/null
