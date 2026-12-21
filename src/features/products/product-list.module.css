@@ -175,3 +175,133 @@
     gap: 12px 8px;
   }
 }
+
+.tools {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr);
+  gap: 16px;
+}
+.tools label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 46px;
+  padding-inline: 14px;
+  border: 1px solid #cdd5cf;
+  border-radius: 10px;
+  background: white;
+}
+.tools svg {
+  flex: none;
+  pointer-events: none;
+}
+.tools input,
+.tools select {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+}
+.tools input::placeholder {
+  color: #58665d;
+}
+.tools select {
+  appearance: none;
+  cursor: pointer;
+  padding-right: 36px;
+  margin-right: -40px;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.tools label:focus-within {
+  outline: 3px solid #1972c3;
+  outline-offset: 2px;
+}
+.tools label :is(input, select):focus-visible {
+  outline: none;
+}
+.filters {
+  display: flex;
+  gap: 15px;
+}
+.filters button,
+.clear {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  min-height: 44px;
+  font-weight: 550;
+  cursor: pointer;
+  font-size: 15px;
+  border-radius: 10px;
+  color: #58665d;
+}
+.clear {
+  color: white;
+  background: #124b31;
+  padding-inline: 18px;
+}
+.clear:hover {
+  background: #243d30;
+}
+.filters button {
+  position: relative;
+}
+.filters button:hover {
+  background: #def0da;
+}
+.filters span {
+  padding: 2px 8px;
+  min-width: 24px;
+  font-size: 13px;
+  border-radius: 16px;
+  font-weight: 650;
+  background: #edf0ea;
+}
+.filters [aria-pressed='true'] {
+  color: #124b31;
+  font-weight: 700;
+}
+.filters [aria-pressed='true'] span {
+  background: #def0da;
+}
+.filters [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: 6%;
+  right: 6%;
+  background: #1a783f;
+  height: 3px;
+  border-radius: 8px;
+}
+@media (max-width: 720px) {
+  .tools {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .tools label {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  .tools select {
+    margin-right: -34px;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+  .filters button {
+    flex-direction: column-reverse;
+    gap: 4px;
+    padding: 4px 0 7px;
+    font-size: clamp(11px, 3.2vw, 14px);
+  }
+  .filters span {
+    font-size: 12px;
+  }
+}

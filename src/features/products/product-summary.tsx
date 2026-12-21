@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import styles from './product-list.module.css'
 import { ProductPicture } from './product-picture'
 
-const statusLabels = {
+export const statusLabels = {
   available: 'In stock',
   low: 'Running low',
   empty: 'Out of stock',

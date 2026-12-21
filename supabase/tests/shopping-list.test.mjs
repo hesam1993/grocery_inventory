@@ -139,6 +139,26 @@ test('active inventory counts each eligible product once and distinguishes zero 
   assert.ok(rows.some((row) => row.includes('Mystery item') && !row.includes('<img')))
 })
 
+test('both lists offer search and categories while only inventory shows full stock counts', async () => {
+  const owner = await person('Filter Owner')
+  const houseId = await household(owner)
+  await add(owner, houseId, 'Whole milk', 'Dairy & eggs')
+  await add(owner, houseId, 'Oat milk', 'Drinks', { p_opening_quantity: '2' })
+  const inventory = (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  const shopping = (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  for (const html of [inventory, shopping]) {
+    assert.ok(html.includes('aria-label="Search products"'))
+    assert.ok(html.includes('aria-label="Category"'))
+    assert.ok(/<option[^>]*>Dairy &amp; eggs<\/option>/.test(html))
+  }
+  assert.ok(inventory.includes('aria-label="All products (2)"'))
+  assert.ok(inventory.includes('aria-label="In stock (1)"'))
+  assert.ok(inventory.includes('aria-label="Running low (0)"'))
+  assert.ok(inventory.includes('aria-label="Out of stock (1)"'))
+  assert.ok(!shopping.includes('aria-label="All products'))
+  assert.ok(!shopping.includes('Oat milk'))
+})
+
 test('the dashboard links household members to the number of products on their shopping list', async () => {
   const owner = await person('Shopping Owner')
   const member = await person('Shopping Member')

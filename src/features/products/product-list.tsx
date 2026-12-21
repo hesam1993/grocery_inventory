@@ -1,0 +1,197 @@
+'use client'
+
+import { ChevronDown, History, Pencil, Plus, Search, ShoppingBasket, Tag } from 'lucide-react'
+import Link from 'next/link'
+import { useLayoutEffect, useRef, useState } from 'react'
+
+import { ProductSummary, statusLabels, type StockStatus } from './product-summary'
+import styles from './product-list.module.css'
+
+type Product = {
+  id: number
+  name: string
+  category: string
+  quantity: string
+  unit: string
+  status: StockStatus | null
+  suggested_quantity?: string | null
+}
+
+const filters = ['all', 'available', 'low', 'empty'] as const
+const labels = { all: 'All products', ...statusLabels }
+const initial = { query: '', category: '', status: 'all' as (typeof filters)[number] }
+
+export function ProductList({
+  products,
+  section,
+}: {
+  products: Product[]
+  section: 'inventory' | 'shopping' | 'archive'
+}) {
+  const [criteria, setCriteria] = useState(initial)
+  const search = useRef<HTMLInputElement>(null)
+  // Next keeps the previous route mounted under Activity during navigation.
+  useLayoutEffect(() => () => setCriteria(initial), [])
+
+  const archived = section === 'archive'
+  const shopping = section === 'shopping'
+  const categories = [...new Set(products.map((product) => product.category))].sort((a, b) =>
+    a.localeCompare(b, 'en'),
+  )
+  const { query, category, status } = criteria
+  const term = query.trim().toLowerCase()
+  const visible = products.filter(
+    (product) =>
+      (!category || product.category === category) &&
+      (status === 'all' || product.status === status) &&
+      product.name.toLowerCase().includes(term),
+  )
+
+  if (!products.length)
+    return (
+      <div className={styles.empty}>
+        <ShoppingBasket size={34} aria-hidden />
+        {shopping ? (
+          <h2 className="text-xl font-semibold">All stocked up</h2>
+        ) : (
+          <p>{archived ? 'No archived products.' : 'Your inventory is empty.'}</p>
+        )}
+      </div>
+    )
+
+  return (
+    <>
+      {!archived && (
+        <div className={styles.tools}>
+          <label>
+            <Search size={20} aria-hidden />
+            <input
+              ref={search}
+              type="search"
+              aria-label="Search products"
+              placeholder="Search products"
+              value={query}
+              onChange={(event) => setCriteria({ ...criteria, query: event.target.value })}
+            />
+          </label>
+          <label>
+            <Tag size={18} aria-hidden />
+            <select
+              aria-label="Category"
+              value={category}
+              onChange={(event) => setCriteria({ ...criteria, category: event.target.value })}
+            >
+              <option value="">All categories</option>
+              {category && !categories.includes(category) && <option>{category}</option>}
+              {categories.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+            <ChevronDown size={16} aria-hidden />
+          </label>
+        </div>
+      )}
+      {section === 'inventory' && (
+        <div role="group" aria-label="Stock status" className={styles.filters}>
+          {filters.map((key) => {
+            const count =
+              key === 'all'
+                ? products.length
+                : products.filter((product) => product.status === key).length
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={status === key}
+                aria-label={`${labels[key]} (${count})`}
+                onClick={() => setCriteria({ ...criteria, status: key })}
+              >
+                {labels[key]} <span>{count}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <span className="sr-only" role="status">
+        {visible.length} matching {visible.length === 1 ? 'product' : 'products'}
+      </span>
+      {!visible.length ? (
+        <div className={styles.empty}>
+          <ShoppingBasket size={34} aria-hidden />
+          <h2 className="text-xl font-semibold">No matching products</h2>
+          <button
+            type="button"
+            className={styles.clear}
+            onClick={() => {
+              setCriteria(initial)
+              search.current?.focus()
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      ) : shopping ? (
+        <div className="space-y-6">
+          {[...Map.groupBy(visible, (product) => product.category)].map(([category, items]) => (
+            <section key={category} className="space-y-2">
+              <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
+              <ul className={`${styles.rows} ${styles.shopping}`}>
+                {items.map((product) => (
+                  <li key={product.id}>
+                    <ProductSummary name={product.name} status={product.status}>
+                      {`${product.quantity} ${product.unit} left`}
+                      {product.suggested_quantity != null &&
+                        ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
+                    </ProductSummary>
+                    <Link
+                      href={`/shopping-list?restock=${product.id}`}
+                      aria-label={`Restock ${product.name}`}
+                      className={styles.restock}
+                    >
+                      <Plus size={17} aria-hidden />
+                      Restock
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <ul className={styles.rows}>
+          {visible.map((product) => (
+            <li key={product.id}>
+              <ProductSummary name={product.name} status={product.status}>
+                {product.category}
+              </ProductSummary>
+              <span className={styles.quantity}>
+                {product.quantity} {product.unit}
+              </span>
+              <Link
+                href={`/inventory?stock=${product.id}`}
+                aria-label={
+                  archived
+                    ? `View archived product ${product.name}`
+                    : `Manage stock for ${product.name}`
+                }
+                className={styles.stock}
+              >
+                <History size={17} aria-hidden />
+                <span>{archived ? 'View' : 'Stock'}</span>
+              </Link>
+              {!archived && (
+                <Link
+                  href={`/inventory?edit=${product.id}`}
+                  aria-label={`Edit ${product.name}`}
+                  className={styles.edit}
+                >
+                  <Pencil size={18} aria-hidden />
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}

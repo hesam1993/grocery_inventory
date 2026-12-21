@@ -1,4 +1,4 @@
-import { Archive, History, Pencil, Plus, ShoppingBasket } from 'lucide-react'
+import { Archive, Plus } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
@@ -8,7 +8,8 @@ import { VerifiedHousehold } from '@/src/features/households/components/verified
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
 import { parseQuantity, stockUnits } from '@/src/features/products/stock-units'
-import { ProductSummary, type StockStatus } from '@/src/features/products/product-summary'
+import { ProductList } from '@/src/features/products/product-list'
+import type { StockStatus } from '@/src/features/products/product-summary'
 import { StockPanel } from '@/src/features/products/stock-panel'
 
 import styles from '@/src/features/products/product-list.module.css'
@@ -221,46 +222,18 @@ async function InventoryList({
         <Archive size={17} aria-hidden />
         {archived ? 'Active inventory' : 'Archived products'}
       </Link>
-      {products.length === 0 ? (
-        <div className={styles.empty}>
-          <ShoppingBasket size={34} aria-hidden />
-          <p>{archived ? 'No archived products.' : 'Your inventory is empty.'}</p>
-        </div>
-      ) : (
-        <ul className={styles.rows}>
-          {products.map((product) => (
-            <li key={product.id}>
-              <ProductSummary name={product.name} status={product.status}>
-                {product.categories?.name}
-              </ProductSummary>
-              <span className={styles.quantity}>
-                {product.quantity} {product.unit}
-              </span>
-              <Link
-                href={`/inventory?stock=${product.id}`}
-                aria-label={
-                  archived
-                    ? `View archived product ${product.name}`
-                    : `Manage stock for ${product.name}`
-                }
-                className={styles.stock}
-              >
-                <History size={17} aria-hidden />
-                <span>{archived ? 'View' : 'Stock'}</span>
-              </Link>
-              {!archived && (
-                <Link
-                  href={`/inventory?edit=${product.id}`}
-                  aria-label={`Edit ${product.name}`}
-                  className={styles.edit}
-                >
-                  <Pencil size={18} aria-hidden />
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ProductList
+        key={archived ? 'archive' : 'inventory'}
+        section={archived ? 'archive' : 'inventory'}
+        products={products.map(({ id, name, unit, quantity, categories, status }) => ({
+          id,
+          name,
+          unit,
+          quantity,
+          category: categories?.name ?? 'Other',
+          status,
+        }))}
+      />
     </PantryPage>
   )
 }
