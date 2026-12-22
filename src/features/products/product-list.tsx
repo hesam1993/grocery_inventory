@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Check,
   ChevronDown,
   History,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
   Tag,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 
 import type { StepMovement } from './actions'
@@ -192,6 +194,7 @@ export function ProductList({
 }
 
 function ShoppingRows({ products, layout }: { products: Product[]; layout: string }) {
+  const router = useRouter()
   return (
     <div className="space-y-6">
       {[...Map.groupBy(products, (product) => product.category)].map(([category, items]) => (
@@ -200,19 +203,27 @@ function ShoppingRows({ products, layout }: { products: Product[]; layout: strin
           <ul className={`${layout} ${styles.shopping}`}>
             {items.map((product) => (
               <li key={product.id}>
-                <ProductSummary name={product.name} status={product.status}>
+                <ProductSummary
+                  name={product.name}
+                  status={product.status}
+                  dialogHref={`/shopping-list?restock=${product.id}`}
+                >
                   {`${product.quantity} ${product.unit} left`}
                   {product.suggested_quantity != null &&
                     ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
                 </ProductSummary>
-                <Link
-                  href={`/shopping-list?restock=${product.id}`}
-                  aria-label={`Restock ${product.name}`}
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Bought ${product.name}`}
                   className={styles.restock}
+                  onClick={() =>
+                    router.replace(`/shopping-list?restock=${product.id}`, { scroll: false })
+                  }
                 >
-                  <Plus size={17} aria-hidden />
-                  Restock
-                </Link>
+                  <Check size={18} aria-hidden />
+                  Bought
+                </button>
               </li>
             ))}
           </ul>
@@ -240,7 +251,7 @@ function InventoryRows({
           <ProductSummary
             name={product.name}
             status={product.status}
-            editId={archived ? undefined : product.id}
+            dialogHref={archived ? undefined : `/inventory?edit=${product.id}`}
           >
             {product.category}
           </ProductSummary>

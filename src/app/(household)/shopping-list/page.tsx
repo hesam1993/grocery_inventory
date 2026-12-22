@@ -38,46 +38,6 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
   const { supabase, householdId, actorId } = membership
   const { restock } = await searchParams
 
-  if (restock !== undefined) {
-    const id = typeof restock === 'string' ? productId.safeParse(restock) : null
-    const { data: product, error } = id?.success
-      ? await supabase
-          .from('products')
-          .select('id, name, unit, quantity::text, stock_version::text')
-          .eq('house_id', householdId)
-          .eq('id', id.data)
-          .is('archived_at', null)
-          .maybeSingle()
-      : { data: null, error: null }
-
-    return (
-      <PantryPage section="shopping-list">
-        <Link href="/shopping-list" className="block underline">
-          Back to shopping list
-        </Link>
-        {error || !product ? (
-          <p role="alert">This product is unavailable.</p>
-        ) : (
-          <>
-            <h1 className="text-2xl font-semibold">Restock {product.name}</h1>
-            <p>
-              In stock: {product.quantity} {product.unit}
-            </p>
-            <StockForm
-              key={product.id}
-              householdId={householdId}
-              actorId={actorId}
-              productId={product.id}
-              unit={product.unit}
-              version={product.stock_version}
-              restockOnly
-            />
-          </>
-        )}
-      </PantryPage>
-    )
-  }
-
   type ListItem = Omit<Database['public']['Views']['shopping_list']['Row'], 'house_id' | 'quantity'>
   const products: (ListItem & { quantity: string; status: 'empty' | 'low' })[] = []
   let afterId = 0
@@ -118,6 +78,21 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
   )
   const emptyCount = products.filter((product) => product.status === 'empty').length
 
+  const id = typeof restock === 'string' ? productId.safeParse(restock) : null
+  const selected = id?.success ? products.find((item) => item.id === id.data) : undefined
+  // Direct links still work for active products that have since left the list.
+  const product = id?.success
+    ? (
+        await supabase
+          .from('products')
+          .select('id, name, unit, quantity::text, stock_version::text')
+          .eq('house_id', householdId)
+          .eq('id', id.data)
+          .is('archived_at', null)
+          .maybeSingle()
+      ).data
+    : null
+
   return (
     <PantryPage section="shopping-list" shoppingCount={products.length}>
       <PantryHero
@@ -128,6 +103,29 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
         <Link href="/inventory">View inventory</Link>
       </PantryHero>
       <ProductList section="shopping" products={products} />
+      {restock !== undefined &&
+        (product ? (
+          <StockForm
+            key={product.id}
+            householdId={householdId}
+            actorId={actorId}
+            productId={product.id}
+            unit={product.unit}
+            version={product.stock_version}
+            purchase={{
+              name: product.name,
+              quantity: product.quantity,
+              suggested: selected?.suggested_quantity,
+            }}
+          />
+        ) : (
+          <p role="alert">
+            This product is unavailable.{' '}
+            <Link className="underline" href="/shopping-list">
+              Back to shopping list
+            </Link>
+          </p>
+        ))}
     </PantryPage>
   )
 }

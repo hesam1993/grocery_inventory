@@ -29,7 +29,9 @@ export function useProductSubmission(
       }
       if (result.status === 'saved') {
         const id = result.productId
-        router.replace(id ? `${destination}?saved=${id}#product-${id}` : destination)
+        router.replace(id ? `${destination}?saved=${id}#product-${id}` : destination, {
+          scroll: destination !== '/shopping-list',
+        })
       } else {
         submitting.current = false
       }

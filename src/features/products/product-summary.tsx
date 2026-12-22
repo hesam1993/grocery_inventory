@@ -16,9 +16,9 @@ export function ProductSummary({
   name,
   status,
   children,
-  editId,
+  dialogHref,
 }: {
-  editId?: number
+  dialogHref?: string
   name: string
   status: StockStatus | null
   children: ReactNode
@@ -30,10 +30,10 @@ export function ProductSummary({
       </span>
       <div className={styles.details}>
         <strong>
-          {editId ? (
+          {dialogHref ? (
             <Link
               className={styles.productName}
-              href={`/inventory?edit=${editId}`}
+              href={dialogHref}
               replace
               scroll={false}
               aria-haspopup="dialog"

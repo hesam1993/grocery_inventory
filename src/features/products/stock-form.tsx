@@ -1,7 +1,9 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { ProductDialog } from './product-dialog'
 import { changeStock } from './actions'
 import { useProductSubmission } from './use-product-submission'
 
@@ -11,30 +13,35 @@ export function StockForm({
   productId,
   unit,
   version,
-  restockOnly = false,
+  purchase,
 }: {
   householdId: number
   actorId: string
   productId: number
   unit: string
   version: string
-  restockOnly?: boolean
+  purchase?: { name: string; quantity: string; suggested?: string | null }
 }) {
+  const router = useRouter()
+  const restockOnly = !!purchase
+
   const { action, result, pending, retry } = useProductSubmission(
     changeStock,
     restockOnly ? '/shopping-list' : '/inventory',
   )
   const [movement, setMovement] = useState(restockOnly ? 'restock' : 'consume')
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(purchase?.suggested ?? '')
   const [basis, setBasis] = useState({ unit, version })
   const review = result.status === 'review'
 
-  return (
+  function dismiss() {
+    if (!pending) router.replace('/shopping-list', { scroll: false })
+  }
+
+  const form = (
     <form action={action} className="space-y-4">
       <fieldset className="space-y-4" disabled={pending || review || retry}>
-        <legend className="text-lg font-semibold">
-          {restockOnly ? 'Record a purchase' : 'Record a stock movement'}
-        </legend>
+        {!purchase && <legend className="text-lg font-semibold">Record a stock movement</legend>}
         <input type="hidden" name="householdId" value={householdId} />
         <input type="hidden" name="actorId" value={actorId} />
         <input type="hidden" name="productId" value={productId} />
@@ -83,25 +90,42 @@ export function StockForm({
           Sign in in a new tab
         </a>
       )}
-      {review ? (
-        <button type="button" className="underline" onClick={() => window.location.reload()}>
-          Review current stock
-        </button>
-      ) : (
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
-        >
-          {pending
-            ? 'Saving…'
-            : retry
-              ? 'Retry save'
-              : restockOnly
-                ? 'Confirm restock'
-                : 'Save stock movement'}
-        </button>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {review ? (
+          <button type="button" className="underline" onClick={() => window.location.reload()}>
+            Review current stock
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={pending}
+            className="rounded-md bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
+          >
+            {pending
+              ? 'Saving…'
+              : retry
+                ? 'Retry save'
+                : restockOnly
+                  ? 'Confirm purchase'
+                  : 'Save stock movement'}
+          </button>
+        )}
+        {purchase && (
+          <button type="button" disabled={pending} onClick={dismiss}>
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
+  )
+
+  if (!purchase) return form
+  return (
+    <ProductDialog title={`Restock ${purchase.name}`} pending={pending} dismiss={dismiss}>
+      <p className="mb-4">
+        In stock: {purchase.quantity} {unit}
+      </p>
+      {form}
+    </ProductDialog>
   )
 }

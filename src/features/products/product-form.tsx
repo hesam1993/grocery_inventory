@@ -1,13 +1,11 @@
 'use client'
 
-import { X } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
-import { HouseholdVisible } from '../households/components/household-view'
 import { saveProduct } from './actions'
-import styles from './product-dialog.module.css'
+import { ProductDialog } from './product-dialog'
 import { stockUnits } from './stock-units'
 import { useProductSubmission } from './use-product-submission'
 
@@ -50,23 +48,6 @@ export function ProductForm({
   const [target, setTarget] = useState(product?.target_quantity ?? '')
   const [quantity, setQuantity] = useState(product?.quantity ?? '0')
   const router = useRouter()
-  const dialog = useRef<HTMLDialogElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  const visible = useContext(HouseholdVisible)
-  useLayoutEffect(() => {
-    const modal = dialog.current
-    if (!visible || !modal) return
-    if (!opener.current && document.activeElement instanceof HTMLElement) {
-      opener.current = document.activeElement
-    }
-    modal.showModal()
-    modal.querySelector<HTMLInputElement>('input[name="name"]')?.focus()
-    return () => {
-      modal.close()
-      opener.current?.focus({ preventScroll: true })
-    }
-  }, [visible])
-
   if (product === null || !categories) {
     return (
       <div role="alert" className="mx-auto p-4">
@@ -83,29 +64,11 @@ export function ProductForm({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-labelledby="product-heading"
-      onCancel={(event) => {
-        event.preventDefault()
-        dismiss()
-      }}
+    <ProductDialog
+      title={product ? 'Edit product' : 'Add product'}
+      pending={pending}
+      dismiss={dismiss}
     >
-      <div className="mb-3 flex items-center justify-between">
-        <h2 id="product-heading" className="text-2xl font-semibold">
-          {product ? 'Edit product' : 'Add product'}
-        </h2>
-        <button
-          type="button"
-          aria-label="Close"
-          disabled={pending}
-          onClick={dismiss}
-          className="grid place-items-center"
-        >
-          <X aria-hidden />
-        </button>
-      </div>
       <form action={action} className="space-y-4">
         <fieldset disabled={pending || review || retry || unavailable} className="space-y-4">
           <input type="hidden" name="householdId" value={householdId} />
@@ -266,6 +229,6 @@ export function ProductForm({
           Stock history and archive
         </Link>
       )}
-    </dialog>
+    </ProductDialog>
   )
 }

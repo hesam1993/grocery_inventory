@@ -273,7 +273,7 @@ test('the shopping list groups eligible products and recalculates after confirme
 
   const purchase = await owner.page(`/shopping-list?restock=${oil}`)
   assert.match(purchase, /Amount bought \(L\)/)
-  assert.match(purchase, /Confirm restock/)
+  assert.match(purchase, /Confirm purchase/)
   assert.match(await owner.page('/shopping-list'), /Suggested purchase: 0\.75 L/)
 
   await restock(owner, houseId, oil, '0.125', 'L')
@@ -451,7 +451,7 @@ test(
     const nav = page.getByRole('navigation', { name: 'Household' })
     await nav.getByRole('link', { name: 'Shopping list (3)' }).click()
     await page.waitForURL('**/shopping-list')
-    await page.getByRole('link', { name: 'Restock Whole milk' }).waitFor()
+    await page.getByRole('button', { name: 'Bought Whole milk' }).waitFor()
     assert.equal(await grid.getAttribute('aria-pressed'), 'true')
     await checkLayout(320, 1)
     await checkMobileControls()
@@ -788,3 +788,107 @@ test('one tap rejection stays visible when the next queued tap succeeds', chrome
   assert.match(await alert.innerText(), /Already out of stock/)
   assert.match(await alert.innerText(), /Eggs stock updated/)
 })
+
+test(
+  'Bought opens from the product or button and preserves a filtered list after a partial purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', {
+      p_unit: 'L',
+      p_replenish: true,
+      p_minimum: '1',
+      p_target: '3',
+    })
+    await page.goto(new URL('/shopping-list', app).href, { waitUntil: 'networkidle' })
+    const search = page.getByRole('searchbox')
+    await search.fill('mil')
+    const dialog = page.getByRole('dialog', { name: 'Restock Milk' })
+    const amount = dialog.getByLabel('Amount bought (L)')
+    await page.getByRole('link', { name: 'Milk', exact: true }).click({ timeout: 3000 })
+    await page.waitForURL('**/shopping-list?restock=' + id)
+    assert.equal(await amount.inputValue(), '3')
+    await amount.fill('2')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    const bought = page.getByRole('button', { name: 'Bought Milk' })
+    await bought.click()
+    assert.equal(await amount.inputValue(), '3')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await bought.click()
+    await amount.fill('0.0001')
+    const confirm = dialog.getByRole('button', { name: 'Confirm purchase' })
+    await confirm.click()
+    await dialog.getByRole('alert').filter({ hasText: 'three decimal places' }).waitFor()
+    await amount.fill('1')
+    await confirm.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(await search.inputValue(), 'mil')
+    await page.getByText('1 L left · Suggested purchase: 2 L').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    await bought.click()
+    assert.equal(await amount.inputValue(), '2')
+    await amount.fill('4')
+    await confirm.click()
+    await page.getByText('All stocked up').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    await page.getByRole('link', { name: 'View inventory' }).click()
+    await page.getByText('5 L', { exact: true }).waitFor()
+  },
+)
+
+test(
+  'Bought requires an explicit whole amount without a target and retries only the original purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    const direct = new URL('/shopping-list?restock=' + id, app).href
+    await page.goto(direct, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog', { name: 'Restock Eggs' })
+    const amount = dialog.getByLabel('Amount bought (each)')
+    const confirm = dialog.getByRole('button', { name: 'Confirm purchase' })
+    assert.equal(await amount.inputValue(), '')
+    await confirm.click()
+    assert.ok(await amount.evaluate((input) => input.validity.valueMissing))
+    for (const invalid of ['0', '1.5']) {
+      await amount.fill(invalid)
+      await confirm.click()
+      await dialog.getByRole('alert').filter({ hasText: 'positive whole number' }).waitFor()
+    }
+    await amount.fill('3')
+    await page.route(
+      direct,
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await Promise.all([route.fetch(), restock(owner, houseId, id, '2', 'each')])
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await confirm.click({ clickCount: 2 })
+    await dialog.getByRole('button', { name: 'Retry save' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByText('All stocked up').waitFor()
+    const entries = await checked(
+      owner.supabase
+        .from('stock_history')
+        .select('old_quantity,new_quantity,movement_type,user_id')
+        .eq('product_id', id)
+        .order('id'),
+    )
+    assert.deepEqual(
+      entries.map((row) => row.movement_type),
+      ['restock', 'restock'],
+    )
+    assert.equal(entries[0].old_quantity, 0)
+    assert.equal(entries[1].old_quantity, entries[0].new_quantity)
+    assert.equal(entries[1].new_quantity, 5)
+    const other = entries.find((row) => row.user_id === owner.id)
+    assert.equal(other.new_quantity - other.old_quantity, 2)
+    await page.goto(direct)
+    await dialog.waitFor()
+    assert.equal(await amount.inputValue(), '')
+  },
+)
