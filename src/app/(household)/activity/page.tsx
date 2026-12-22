@@ -6,11 +6,11 @@ import { z } from 'zod'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
+import { historyLimit, historyPage } from '@/src/features/products/history-page'
 import type { Database } from '@/src/types/database.types'
 
 type Entry = Database['public']['Functions']['household_activity']['Returns'][number]
 
-const pageSize = 25
 const labels = new Map([
   ['added', 'Added'],
   ['edit', 'Edited'],
@@ -50,9 +50,9 @@ async function Activity({ searchParams }: Pick<PageProps<'/activity'>, 'searchPa
   const { data, error } = await supabase.rpc('household_activity', {
     p_household_id: householdId,
     p_before: cursor,
+    p_limit: historyLimit,
   })
-  const entries = data?.slice(0, pageSize)
-  const older = data && data.length > pageSize ? entries?.at(-1)?.id : undefined
+  const { entries, older } = historyPage(data)
   return (
     <>
       <PantryHero

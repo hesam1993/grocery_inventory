@@ -23,16 +23,6 @@ revoke all on private.product_activity from public, anon, authenticated, service
 create index product_activity_feed on private.product_activity(house_id, id desc);
 create index product_activity_product on private.product_activity(product_id);
 
--- Only movements have reliable timestamps before this migration. The current
--- name is the earliest available snapshot for these existing records.
-insert into private.product_activity
-  (house_id, product_id, product_name, unit, kind, occurred_at, movement_id)
-select p.house_id, p.id, p.name, p.unit,
-       case when h.movement_type = 'opening' then 'added' else h.movement_type end,
-       h.created_at, h.id
-from public.stock_history h join public.products p on p.id = h.product_id
-order by h.created_at, h.id;
-
 create function private.log_product_activity()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -66,10 +56,6 @@ begin
 end;
 $$;
 
-create trigger record_product_activity
-after insert or update of name, unit, category_id, min_quantity, target_quantity, archived_at
-on public.products for each row execute function private.log_product_activity();
-
 create function private.log_movement_activity()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -88,14 +74,37 @@ begin
 end;
 $$;
 
-create trigger record_movement_activity after insert on public.stock_history
-for each row execute function private.log_movement_activity();
+do $$
+begin
+  -- Block writes until the triggers take over from the historical import.
+  lock table public.products, public.stock_history in share row exclusive mode;
+
+  -- Only movements have reliable timestamps before this migration. The current
+  -- name is the earliest available snapshot for these existing records.
+  insert into private.product_activity
+    (house_id, product_id, product_name, unit, kind, occurred_at, movement_id)
+  select p.house_id, p.id, p.name, p.unit,
+         case when h.movement_type = 'opening' then 'added' else h.movement_type end,
+         h.created_at, h.id
+  from public.stock_history h join public.products p on p.id = h.product_id
+  order by h.created_at, h.id;
+
+  create trigger record_product_activity
+  after insert or update of name, unit, category_id, min_quantity, target_quantity, archived_at
+  on public.products for each row execute function private.log_product_activity();
+
+  create trigger record_movement_activity after insert on public.stock_history
+  for each row execute function private.log_movement_activity();
+end;
+$$;
 
 revoke execute on function private.log_product_activity(), private.log_movement_activity()
 from public, anon, authenticated, service_role;
 
 -- A monotonic cursor keeps equal timestamps and subsequent inserts off older pages.
-create function public.household_activity(p_household_id bigint, p_before bigint default null)
+create function public.household_activity(
+  p_household_id bigint, p_before bigint default null, p_limit integer default 26
+)
 returns table (
   id bigint, product_id bigint, product_name text, previous_name text, unit text,
   kind text, old_quantity text, new_quantity text, actor_name text,
@@ -118,8 +127,8 @@ as $$
     and private.has_household_session()
     and (p_before is null or a.id < p_before)
   order by a.id desc
-  limit 26;
+  limit least(101, greatest(1, p_limit));
 $$;
 
-revoke execute on function public.household_activity(bigint,bigint) from public, anon, service_role;
-grant execute on function public.household_activity(bigint,bigint) to authenticated;
+revoke execute on function public.household_activity(bigint,bigint,integer) from public, anon, service_role;
+grant execute on function public.household_activity(bigint,bigint,integer) to authenticated;

@@ -25,6 +25,12 @@ The product inventory migration installs the shared, read-only category catalog 
 
 Before upgrading a database with imported products, check that their stock units and quantities match the supported rules. Use whole quantities for **each** and up to three decimal places for **g**, **kg**, **mL**, and **L**. Resolve incompatible values against the source records before applying the migration.
 
+## Household Activity
+
+Activity shows household changes since the viewer signed in as **This session**. It labels older changes **Earlier**. Each entry links to the product’s stock history, including archived products.
+
+The Activity migration imports recorded stock movements with the product names available at migration time. Earlier renames, settings edits, and additions without opening stock had no recorded timestamps and cannot be reconstructed. New changes retain their original names and units.
+
 ## Hosted account email setup
 
 Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and the server-only

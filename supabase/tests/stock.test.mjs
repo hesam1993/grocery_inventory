@@ -686,6 +686,7 @@ test('Activity preserves names and actors across edits, retries, archive and los
       ['added', 'Rice', 'Owner', false],
     ],
   )
+  assert.deepEqual(await activity(guest, houseId, events[1].id), events.slice(2))
   assert.equal(events[2].previous_name, 'Rice')
   assert.equal(events[3].new_quantity, '1.125')
   assert.equal(events[1].old_quantity, '1.125')
@@ -728,4 +729,26 @@ test('Activity distinguishes changes to replenishment settings from unchanged sa
   assert.equal(events[1].previous_minimum, null)
   assert.equal(events[1].minimum, '0.5')
   assert.equal(events[1].target, '2')
+})
+
+test('Activity denies a removed Member access to both latest and older changes', async () => {
+  const owner = await person('Owner')
+  const houseId = await household(owner)
+  const guest = await member(owner)
+  const args = await productArgs(owner, houseId)
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  await checked(record(owner.supabase, movement(houseId, id, 'consume', '1', { p_expected_unit: 'kg' })))
+  const [latest] = await activity(guest, houseId)
+  assert.equal((await activity(guest, houseId, latest.id)).length, 1)
+  const membership = await checked(
+    guest.supabase.from('members').select('id').eq('user_id', guest.id).single(),
+  )
+  await checked(
+    owner.supabase.rpc('change_household_membership', {
+      p_membership_id: membership.id,
+      p_change: 'remove',
+    }),
+  )
+  assert.deepEqual(await activity(guest, houseId), [])
+  assert.deepEqual(await activity(guest, houseId, latest.id), [])
 })

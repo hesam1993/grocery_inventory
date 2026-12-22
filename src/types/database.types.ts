@@ -212,7 +212,7 @@ isOneToOne: false
 { Args: { "p_acceptance_uncertain"?: boolean,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_outcome": string,"p_provider_id"?: string,"p_result": string }; Returns: boolean
                            },
 "household_activity":
-{ Args: { "p_before"?: number,"p_household_id": number }; Returns: {
+{ Args: { "p_before"?: number,"p_household_id": number,"p_limit"?: number }; Returns: {
               "actor_name": string,"category": string,"id": number,"kind": string,"minimum": string,"new_quantity": string,"occurred_at": string,"old_quantity": string,"previous_category": string,"previous_minimum": string,"previous_name": string,"previous_target": string,"previous_unit": string,"product_id": number,"product_name": string,"target": string,"this_session": boolean,"unit": string
             }[]
                            },
