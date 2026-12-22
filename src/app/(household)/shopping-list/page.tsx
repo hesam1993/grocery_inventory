@@ -81,17 +81,19 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
   const id = typeof restock === 'string' ? productId.safeParse(restock) : null
   const selected = id?.success ? products.find((item) => item.id === id.data) : undefined
   // Direct links still work for active products that have since left the list.
-  const product = id?.success
-    ? (
-        await supabase
-          .from('products')
-          .select('id, name, unit, quantity::text, stock_version::text')
-          .eq('house_id', householdId)
-          .eq('id', id.data)
-          .is('archived_at', null)
-          .maybeSingle()
-      ).data
-    : null
+  const product =
+    selected ??
+    (id?.success
+      ? (
+          await supabase
+            .from('products')
+            .select('id, name, unit, quantity::text')
+            .eq('house_id', householdId)
+            .eq('id', id.data)
+            .is('archived_at', null)
+            .maybeSingle()
+        ).data
+      : null)
 
   return (
     <PantryPage section="shopping-list" shoppingCount={products.length}>
@@ -111,7 +113,6 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
             actorId={actorId}
             productId={product.id}
             unit={product.unit}
-            version={product.stock_version}
             purchase={{
               name: product.name,
               quantity: product.quantity,

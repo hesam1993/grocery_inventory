@@ -19,9 +19,10 @@ export function StockForm({
   actorId: string
   productId: number
   unit: string
-  version: string
-  purchase?: { name: string; quantity: string; suggested?: string | null }
-}) {
+} & (
+  | { version: string; purchase?: never }
+  | { version?: never; purchase: { name: string; quantity: string; suggested?: string | null } }
+)) {
   const router = useRouter()
   const restockOnly = !!purchase
 
@@ -46,7 +47,7 @@ export function StockForm({
         <input type="hidden" name="actorId" value={actorId} />
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="unit" value={basis.unit} />
-        <input type="hidden" name="version" value={basis.version} />
+        {!purchase && <input type="hidden" name="version" value={basis.version} />}
         {restockOnly ? (
           <input type="hidden" name="movement" value="restock" />
         ) : (

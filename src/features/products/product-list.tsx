@@ -201,31 +201,28 @@ function ShoppingRows({ products, layout }: { products: Product[]; layout: strin
         <section key={category} className="space-y-2">
           <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
           <ul className={`${layout} ${styles.shopping}`}>
-            {items.map((product) => (
-              <li key={product.id}>
-                <ProductSummary
-                  name={product.name}
-                  status={product.status}
-                  dialogHref={`/shopping-list?restock=${product.id}`}
-                >
-                  {`${product.quantity} ${product.unit} left`}
-                  {product.suggested_quantity != null &&
-                    ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
-                </ProductSummary>
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-label={`Bought ${product.name}`}
-                  className={styles.restock}
-                  onClick={() =>
-                    router.replace(`/shopping-list?restock=${product.id}`, { scroll: false })
-                  }
-                >
-                  <Check size={18} aria-hidden />
-                  Bought
-                </button>
-              </li>
-            ))}
+            {items.map((product) => {
+              const href = `/shopping-list?restock=${product.id}`
+              return (
+                <li key={product.id}>
+                  <ProductSummary name={product.name} status={product.status} dialogHref={href}>
+                    {`${product.quantity} ${product.unit} left`}
+                    {product.suggested_quantity != null &&
+                      ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
+                  </ProductSummary>
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label={`Bought ${product.name}`}
+                    className={styles.restock}
+                    onClick={() => router.replace(href, { scroll: false })}
+                  >
+                    <Check size={18} aria-hidden />
+                    Bought
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </section>
       ))}

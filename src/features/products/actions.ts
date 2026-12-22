@@ -24,14 +24,16 @@ const stockSubmission = z.object({
   version: z.string().regex(/^\d+$/),
 })
 
-function parseStockSubmission(formData: FormData) {
-  return stockSubmission.safeParse({
+const relativeStockSubmission = stockSubmission.omit({ version: true })
+
+function stockFields(formData: FormData) {
+  return {
     householdId: formData.get('householdId'),
     productId: formData.get('productId'),
     unit: formData.get('unit'),
     requestId: formData.get('requestId'),
     version: formData.get('version'),
-  })
+  }
 }
 
 function rejected(message: string): ProductActionResult {
@@ -161,7 +163,7 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   return { status: 'saved', productId: data ?? undefined }
 }
 
-const stepSubmission = stockSubmission.omit({ version: true }).extend({
+const stepSubmission = relativeStockSubmission.extend({
   actorId: z.uuid(),
   movement: z.enum(['consume', 'restock']),
 })
@@ -206,8 +208,9 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     return sessionExpired
   }
 
-  const submission = parseStockSubmission(formData)
   const movement = z.enum(['consume', 'restock', 'correction']).safeParse(formData.get('movement'))
+  const schema = movement.data === 'restock' ? relativeStockSubmission : stockSubmission
+  const submission = schema.safeParse(stockFields(formData))
   if (!submission.success || !movement.success) {
     return rejected('This stock request is unavailable. Reload the product and try again.')
   }
@@ -251,7 +254,7 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
     return sessionExpired
   }
 
-  const submission = parseStockSubmission(formData)
+  const submission = stockSubmission.safeParse(stockFields(formData))
   const operation = z.enum(['archive', 'restore']).safeParse(formData.get('operation'))
   if (!submission.success || !operation.success) {
     return rejected('This product is unavailable. Reload the product and try again.')
