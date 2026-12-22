@@ -302,3 +302,27 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
   revalidateProductViews()
   return { status: 'saved' }
 }
+
+export async function resolvePantryAction(
+  householdId: number,
+  token: string,
+  operation: 'undo' | 'dismiss',
+) {
+  if (
+    !z.number().int().positive().safeParse(householdId).success ||
+    !z.uuid().safeParse(token).success ||
+    !['undo', 'dismiss'].includes(operation) ||
+    !(await getVerifiedClaims())
+  ) {
+    revalidateProductViews()
+    return 'unavailable'
+  }
+  const supabase = await createClient()
+  const { data, error, status } = await supabase.rpc(
+    operation === 'undo' ? 'undo_pantry_action' : 'dismiss_pantry_action',
+    { p_household_id: householdId, p_token: token },
+  )
+  if (error && (status === 0 || status >= 500)) return 'unconfirmed'
+  revalidateProductViews()
+  return error ? 'unavailable' : (data ?? 'dismissed')
+}

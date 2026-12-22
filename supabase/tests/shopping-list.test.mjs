@@ -753,7 +753,7 @@ test(
     await restock.click({ clickCount: 3 })
     await page.getByRole('button', { name: 'Retry change' }).click()
     await page.getByText('3 each', { exact: true }).waitFor()
-    await page.getByText('Eggs stock updated.').waitFor()
+    await page.getByText('Eggs · 2 → 3 each').waitFor()
     await page.reload()
     await page.getByText('3 each', { exact: true }).waitFor()
   },
@@ -935,5 +935,95 @@ test(
     await link.click()
     await page.getByRole('link', { name: 'View inventory' }).click()
     await page.getByRole('heading', { name: 'Kitchen inventory' }).waitFor()
+  },
+)
+
+test(
+  'Undo survives a lost response and dismissal retires the newest purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs', { p_opening_quantity: '1' })
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const undo = button('Undo')
+    await button('Consume Eggs').click()
+    await undo.waitFor({ timeout: 3000 })
+    await page.getByText('Eggs · 1 → 0 each').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    await page.route(
+      '**/inventory',
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await undo.click()
+    await button('Retry Undo').click()
+    await page.getByText('Undid change to Eggs.').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    assert.equal(await undo.count(), 0)
+    await button('Consume Eggs').click()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).click()
+    await button('Bought Eggs').click()
+    await page.getByLabel('Amount bought (each)').fill('6')
+    await button('Confirm purchase').click()
+    await page.getByText('All stocked up').waitFor()
+    await page.getByText('Eggs · 0 → 6 each').waitFor()
+    await undo.click()
+    await button('Bought Eggs').waitFor()
+    await button('Dismiss').click()
+    await button('Dismiss').waitFor({ state: 'hidden' })
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.equal(await button('Dismiss').count(), 0)
+    const events = await checked(
+      owner.supabase.from('stock_history').select('movement_type').eq('product_id', id).order('id'),
+    )
+    assert.deepEqual(
+      events.map((event) => event.movement_type),
+      ['opening', 'consume', 'undo', 'consume', 'restock', 'undo'],
+    )
+  },
+)
+
+test(
+  'Undo announces adds and edits, then refreshes a stale change without reverting another member',
+  chromeOnly,
+  async (t) => {
+    const { page, owner } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory?add=1', app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    const undo = page.getByRole('button', { name: 'Undo', exact: true })
+    await name.fill('Milk')
+    await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+    await dialog.getByLabel('On hand').fill('2')
+    await save.click()
+    await page.getByText('Added Milk · 2 each').waitFor()
+    await page.getByRole('link', { name: 'Edit Milk' }).click()
+    await name.fill('Oat milk')
+    await dialog.getByLabel('On hand').fill('0')
+    await save.click()
+    await page.getByText('Updated Oat milk · 2 → 0 each').waitFor()
+    await undo.click()
+    await page.getByRole('link', { name: 'Edit Milk' }).waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    await page.getByRole('button', { name: 'Consume Milk' }).click()
+    await page.getByText('Milk · 2 → 1 each').waitFor()
+    await checked(owner.supabase.from('products').update({ name: 'Skim milk' }).eq('name', 'Milk'))
+    await undo.click()
+    await page.getByText(/changed again/).waitFor()
+    await page.getByRole('button', { name: 'Consume Skim milk' }).waitFor()
+    await page.getByText('1 each', { exact: true }).waitFor()
+    assert.equal(await undo.count(), 0)
+    await page.getByRole('button', { name: 'Restock Skim milk' }).click()
+    await undo.waitFor()
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await undo.waitFor({ state: 'hidden' })
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.equal(await undo.count(), 0)
   },
 )

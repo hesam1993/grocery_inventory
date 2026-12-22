@@ -3,6 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
+import { PantryFeedback } from '@/src/features/products/pantry-feedback'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
@@ -28,8 +29,19 @@ export function PantryPage({
     <>
       <PantryHeader section={section} shoppingCount={shoppingCount} />
       <main className="mx-auto space-y-4">{children}</main>
+      <LatestChange />
     </>
   )
+}
+
+async function LatestChange() {
+  const access = await getHouseholdAccess()
+  if (access.status !== 'verified' || !access.membership) return null
+  const householdId = access.membership.house_id
+  const { data } = await access.supabase.rpc('latest_pantry_action', {
+    p_household_id: householdId,
+  }).maybeSingle()
+  return <PantryFeedback householdId={householdId} action={data} />
 }
 
 async function PantryHeader({

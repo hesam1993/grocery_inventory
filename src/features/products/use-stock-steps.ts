@@ -72,7 +72,7 @@ export function useStockSteps() {
   }
   return {
     tap,
-    message: pending ? 'Updating stock…' : message,
+    message: pending ? 'Updating stock…' : failures.length || retry ? message : '',
     error: !pending && (failures.length > 0 || !!retry),
     retry: !pending && retry ? () => startTransition(() => dispatch('retry')) : undefined,
   }

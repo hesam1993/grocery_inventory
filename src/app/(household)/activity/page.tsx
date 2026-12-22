@@ -13,6 +13,9 @@ type Entry = Database['public']['Functions']['household_activity']['Returns'][nu
 
 const labels = new Map([
   ['added', 'Added'],
+  ['undo', 'Undid stock change for'],
+  ['undo_add', 'Undid addition of'],
+  ['undo_edit', 'Undid edit to'],
   ['edit', 'Edited'],
   ['archive', 'Archived'],
   ['restore', 'Restored'],
@@ -83,7 +86,7 @@ async function Activity({ searchParams }: Pick<PageProps<'/activity'>, 'searchPa
                   href={`/inventory?stock=${entry.product_id}`}
                 >
                   {entry.previous_name
-                    ? `Renamed ${entry.previous_name} to ${entry.product_name}`
+                    ? `${entry.kind === 'undo_edit' ? 'Undid rename of' : 'Renamed'} ${entry.previous_name} to ${entry.product_name}`
                     : `${labels.get(entry.kind) ?? entry.kind} ${entry.product_name}`}
                 </Link>
                 <ChangeDetails entry={entry} />
@@ -128,7 +131,7 @@ function ChangeDetails({ entry }: { entry: Entry }) {
     )
   }
   if (entry.kind === 'added') return <p>0 {entry.unit}</p>
-  if (entry.kind !== 'edit') return null
+  if (entry.kind !== 'edit' && entry.kind !== 'undo_edit') return null
 
   const priorUnit = entry.previous_unit ?? entry.unit
   function quantity(value: string | null, unit: string) {
