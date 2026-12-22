@@ -303,15 +303,18 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
   return { status: 'saved' }
 }
 
+const pantryOperation = z.enum(['undo', 'dismiss'])
+export type PantryOperation = z.infer<typeof pantryOperation>
+
 export async function resolvePantryAction(
   householdId: number,
   token: string,
-  operation: 'undo' | 'dismiss',
+  operation: PantryOperation,
 ) {
   if (
     !z.number().int().positive().safeParse(householdId).success ||
     !z.uuid().safeParse(token).success ||
-    !['undo', 'dismiss'].includes(operation) ||
+    !pantryOperation.safeParse(operation).success ||
     !(await getVerifiedClaims())
   ) {
     revalidateProductViews()

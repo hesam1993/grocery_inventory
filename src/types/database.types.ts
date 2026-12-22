@@ -227,7 +227,7 @@ isOneToOne: false
                            },
 "latest_pantry_action":
 { Args: { "p_household_id": number }; Returns: {
-              "kind": string,"new_quantity": string,"old_quantity": string,"product_name": string,"status": string,"token": string,"unit": string
+              "category": string,"kind": string,"minimum": string,"new_quantity": string,"old_quantity": string,"previous_name": string,"previous_unit": string,"product_name": string,"status": string,"target": string,"thresholds_changed": boolean,"token": string,"unit": string
             }[]
                            },
 "list_household_members":

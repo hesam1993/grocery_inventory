@@ -20,54 +20,66 @@ as $$
 declare
   member_id bigint;
   action_kind text;
+  outcome text := 'ready';
 begin
-  if tg_op = 'UPDATE' and new.stock_version = old.stock_version then return new; end if;
   select id into member_id from public.members
   where user_id = auth.uid() and house_id = new.house_id;
   if not found then return new; end if;
 
-  update private.pantry_actions set saved = new
+  -- A second write can turn an unchanged settings save into a count
+  -- correction. Neither an archive/restore nor Undo itself offers a redo.
+  update private.pantry_actions set saved = new, status = 'ready'
   where membership_id = member_id and transaction_id = pg_current_xact_id()
-    and (saved).id = new.id and status = 'ready';
+    and (saved).id = new.id and status in ('ready', 'unchanged');
   if found then return new; end if;
 
   if exists (select from private.pantry_actions where membership_id = member_id
-    and transaction_id = pg_current_xact_id() and status = 'undone') then
+    and transaction_id = pg_current_xact_id() and status in ('undone', 'inactive')) then
     return new;
   end if;
 
   if tg_op = 'INSERT' then
     action_kind := 'add';
   elsif new.archived_at is distinct from old.archived_at then
-    delete from private.pantry_actions where membership_id = member_id;
-    return new;
+    action_kind := 'archive';
+    outcome := 'inactive';
+  elsif new.stock_version = old.stock_version then
+    action_kind := 'edit';
+    outcome := 'unchanged';
   elsif old.quantity <> new.quantity then
     action_kind := 'movement';
   else
     action_kind := 'edit';
   end if;
 
-  insert into private.pantry_actions (membership_id, session_id, kind, prior, saved)
-  values (member_id, (auth.jwt() ->> 'session_id')::uuid, action_kind, old, new)
+  insert into private.pantry_actions (membership_id, session_id, kind, status, prior, saved)
+  values (member_id, (auth.jwt() ->> 'session_id')::uuid, action_kind, outcome, old, new)
   on conflict (membership_id) do update set
     session_id = excluded.session_id, token = excluded.token, transaction_id = excluded.transaction_id,
-    kind = excluded.kind, prior = excluded.prior, saved = excluded.saved, status = 'ready';
+    kind = excluded.kind, prior = excluded.prior, saved = excluded.saved, status = excluded.status;
   return new;
 end;
 $$;
 
-create trigger capture_pantry_action after insert or update on public.products
+create trigger capture_pantry_action after insert or update of
+  name, category_id, unit, min_quantity, target_quantity, quantity, archived_at on public.products
 for each row execute function private.capture_pantry_action();
 
 create function public.latest_pantry_action(p_household_id bigint)
 returns table (token uuid, kind text, status text, product_name text, old_quantity text,
-               new_quantity text, unit text)
+               new_quantity text, unit text, previous_name text, previous_unit text,
+               category text, minimum text, target text, thresholds_changed boolean)
 language sql stable security definer set search_path = ''
 as $$
   select a.token, a.kind, a.status, (a.saved).name, trim_scale((a.prior).quantity)::text,
-         trim_scale((a.saved).quantity)::text, (a.saved).unit
+         trim_scale((a.saved).quantity)::text, (a.saved).unit,
+         nullif((a.prior).name, (a.saved).name), nullif((a.prior).unit, (a.saved).unit),
+         c.name, trim_scale((a.saved).min_quantity)::text, trim_scale((a.saved).target_quantity)::text,
+         ((a.prior).min_quantity, (a.prior).target_quantity) is distinct from
+         ((a.saved).min_quantity, (a.saved).target_quantity)
   from private.pantry_actions a join public.members m on m.id = a.membership_id
-  where m.house_id = p_household_id and m.user_id = auth.uid()
+  left join public.categories c on c.id = (a.saved).category_id and c.id <> (a.prior).category_id
+  where a.status <> 'inactive' and m.house_id = p_household_id and m.user_id = auth.uid()
     and a.session_id = (auth.jwt() ->> 'session_id')::uuid and private.has_household_session();
 $$;
 

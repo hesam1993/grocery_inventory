@@ -166,7 +166,10 @@ test('both lists offer search and categories while only inventory shows full sto
   assert.ok(inventory.includes('aria-label="Running low (0)"'))
   assert.ok(inventory.includes('aria-label="Out of stock (1)"'))
   assert.ok(!shopping.includes('aria-label="All products'))
-  assert.ok(!shopping.includes('Oat milk'))
+  const rows = shopping.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 1)
+  assert.match(rows[0], /Whole milk/)
+  assert.doesNotMatch(rows[0], /Oat milk/)
 })
 
 test('the dashboard links household members to the number of products on their shopping list', async () => {
@@ -278,8 +281,10 @@ test('the shopping list groups eligible products and recalculates after confirme
 
   await restock(owner, houseId, oil, '0.125', 'L')
   const updated = await owner.page('/shopping-list')
-  assert.doesNotMatch(updated, /Shopping Oil/)
-  assert.match(updated, /Shopping Nuts/)
+  const rows = updated.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 2)
+  assert.doesNotMatch(rows.join(''), /Shopping Oil/)
+  assert.match(rows.join(''), /Shopping Nuts/)
   assert.match(await owner.page('/'), /Shopping list \(2\)/)
 
   const category = await checked(
@@ -341,7 +346,7 @@ async function pantryBrowser(t) {
         }
       }),
   )
-  return { page, owner, houseId }
+  return { page, owner, member, houseId }
 }
 
 test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
@@ -989,7 +994,7 @@ test(
 )
 
 test(
-  'Undo announces adds and edits, then refreshes a stale change without reverting another member',
+  'Undo announces adds and edits, then refreshes a stale change without reverting the Owner’s rename',
   chromeOnly,
   async (t) => {
     const { page, owner } = await pantryBrowser(t)
@@ -1025,5 +1030,60 @@ test(
     await undo.waitFor({ state: 'hidden' })
     await page.reload({ waitUntil: 'networkidle' })
     assert.equal(await undo.count(), 0)
+  },
+)
+
+test(
+  'Undo distinguishes untouched edits and settings changes from the previous action',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const edit = page.getByRole('link', { name: 'Edit Milk' })
+    const dialog = page.getByRole('dialog')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    await page.getByRole('button', { name: 'Restock Milk' }).click()
+    await page.getByText('Milk · 0 → 1 each').waitFor()
+    await edit.click()
+    await save.click()
+    await page.getByText('No changes to Milk.').waitFor({ timeout: 2500 })
+    assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).count(), 0)
+    await edit.click()
+    await dialog.getByLabel('Set minimum and target').check()
+    await dialog.getByLabel('Minimum', { exact: true }).fill('1')
+    await dialog.getByLabel('Target', { exact: true }).fill('3')
+    await save.click()
+    await page.getByText('Milk · Minimum 1 each · Target 3 each').waitFor()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+  },
+)
+
+test(
+  'Undo unavailable after dismissal elsewhere does not hide a later success',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const restock = page.getByRole('button', { name: 'Restock Milk' })
+    const undo = page.getByRole('button', { name: 'Undo', exact: true })
+    await restock.click()
+    await undo.waitFor()
+    const action = await checked(
+      member.supabase.rpc('latest_pantry_action', { p_household_id: houseId }).single(),
+    )
+    await checked(
+      member.supabase.rpc('dismiss_pantry_action', {
+        p_household_id: houseId,
+        p_token: action.token,
+      }),
+    )
+    await undo.click()
+    await page.getByText(/no longer available for your sign-in/).waitFor()
+    await restock.click()
+    await page.getByText('Milk · 1 → 2 each').waitFor()
+    await undo.waitFor()
   },
 )
