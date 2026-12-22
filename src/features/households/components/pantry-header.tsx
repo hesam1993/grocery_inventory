@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
-type PantrySection = 'dashboard' | 'inventory' | 'shopping-list'
+type PantrySection = 'dashboard' | 'inventory' | 'shopping-list' | 'activity'
 
 function initials(name: unknown, email?: string) {
   const words = typeof name === 'string' ? name.trim().split(/\s+/) : []
@@ -73,6 +73,9 @@ async function PantryHeader({
           >
             Shopping list <span>{total ?? '–'}</span>
           </Link>
+          <Link href="/activity" aria-current={section === 'activity' ? 'page' : undefined}>
+            Activity
+          </Link>
         </nav>
         <Link
           className={styles.house}
@@ -105,6 +108,7 @@ export function PantryHero({
     <div className={styles.hero}>
       <Image src="/pantry/market.webp" alt="" width={1100} height={550} unoptimized />
       <h1>{title}</h1>
+      {count === undefined && summary && <p>{summary}</p>}
       {count !== undefined && (
         <p>
           {count} {count === 1 ? 'product' : 'products'}

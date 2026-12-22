@@ -643,3 +643,89 @@ test('one tap uses the product unit and rechecks access before replaying a recei
     '42501',
   )
 })
+
+function activity(person, houseId, before) {
+  return checked(
+    person.supabase.rpc('household_activity', {
+      p_household_id: houseId,
+      p_before: before,
+    }),
+  )
+}
+
+test('Activity preserves names and actors across edits, retries, archive and lost membership', async () => {
+  const owner = await person('Owner')
+  const houseId = await household(owner)
+  assert.deepEqual(await activity(owner, houseId), [])
+  const args = await productArgs(owner, houseId)
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  await checked(owner.supabase.rpc('create_product_with_stock', args))
+  const guest = await member(owner)
+  const edit = {
+    p_household_id: houseId,
+    p_product_id: id,
+    p_category_id: args.p_category_id,
+    p_name: 'Brown rice',
+    p_unit: 'kg',
+    p_expected_unit: 'kg',
+    p_expected_version: '1',
+    p_quantity: '0.625',
+    p_replenish: false,
+    p_request_id: randomUUID(),
+  }
+  for (let i = 0; i < 2; i++) await checked(guest.supabase.rpc('edit_product_with_stock', edit))
+  const archive = archiveRequest(houseId, await readProduct(owner.supabase, id), 'archive')
+  await checked(changeArchive(owner.supabase, archive))
+  const events = await activity(guest, houseId)
+  assert.deepEqual(
+    events.map((e) => [e.kind, e.product_name, e.actor_name, e.this_session]),
+    [
+      ['archive', 'Brown rice', 'Owner', true],
+      ['correction', 'Brown rice', 'Stock Member', true],
+      ['edit', 'Brown rice', 'Stock Member', true],
+      ['added', 'Rice', 'Owner', false],
+    ],
+  )
+  assert.equal(events[2].previous_name, 'Rice')
+  assert.equal(events[3].new_quantity, '1.125')
+  assert.equal(events[1].old_quantity, '1.125')
+  assert.equal(events[1].new_quantity, '0.625')
+  assert.equal(events[1].unit, 'kg')
+  assert.equal((await history(owner.supabase, id)).length, 2)
+  const outsider = await person('Other owner')
+  await household(outsider)
+  assert.deepEqual(await activity(outsider, houseId), [])
+  const membership = await checked(
+    guest.supabase.from('members').select('id').eq('user_id', guest.id).single(),
+  )
+  await checked(
+    guest.supabase.rpc('change_household_membership', {
+      p_membership_id: membership.id,
+      p_change: 'leave',
+    }),
+  )
+  assert.deepEqual(await activity(guest, houseId), [])
+  assert.equal((await activity(owner, houseId))[1].actor_name, 'Stock Member')
+})
+
+test('Activity distinguishes changes to replenishment settings from unchanged saves', async () => {
+  const owner = await person('Owner')
+  const houseId = await household(owner)
+  const args = await productArgs(owner, houseId, { p_opening_quantity: '0' })
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  const settings = { min_quantity: '0.5', target_quantity: '2' }
+  for (let i = 0; i < 2; i++) {
+    await checked(owner.supabase.from('products').update(settings).eq('id', id))
+  }
+  await checked(owner.supabase.from('products').update({ target_quantity: '3' }).eq('id', id))
+  const events = await activity(owner, houseId)
+  assert.deepEqual(
+    events.map((event) => event.kind),
+    ['edit', 'edit', 'added'],
+  )
+  assert.equal(events[0].previous_target, '2')
+  assert.equal(events[0].target, '3')
+  assert.equal(events[1].previous_minimum, null)
+  assert.equal(events[1].minimum, '0.5')
+  assert.equal(events[1].target, '2')
+})

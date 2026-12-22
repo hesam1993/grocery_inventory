@@ -58,6 +58,7 @@ const sessionExpired: ProductActionResult = {
 function revalidateProductViews() {
   revalidatePath('/inventory')
   revalidatePath('/shopping-list')
+  revalidatePath('/activity')
   revalidatePath('/')
 }
 

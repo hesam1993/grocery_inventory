@@ -892,3 +892,48 @@ test(
     assert.equal(await amount.inputValue(), '')
   },
 )
+
+test(
+  'Activity shows household changes newest first and pages past newer purchases',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const link = page
+      .getByRole('navigation', { name: 'Household' })
+      .getByRole('link', { name: 'Activity' })
+    await link.click({ timeout: 3000 })
+    await page.getByText('No activity yet').waitFor()
+    await page.getByText('Recent changes in Shopping tests').waitFor()
+    assert.equal(await link.getAttribute('aria-current'), 'page')
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    for (let i = 0; i < 25; i++) await restock(owner, houseId, id, '1', 'each')
+    await page.reload({ waitUntil: 'networkidle' })
+    const rows = page.getByRole('listitem')
+    assert.equal(await rows.count(), 25)
+    const first = await rows.first().innerText()
+    assert.match(first, /Restocked Eggs/)
+    assert.match(first, /24 → 25 each/)
+    assert.match(first, /Filter Tester/)
+    assert.match(first, /This session/)
+    assert.ok(await rows.first().locator('time').getAttribute('datetime'))
+    assert.match(await rows.last().innerText(), /0 → 1 each/)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await restock(owner, houseId, id, '1', 'each')
+    await page.getByRole('link', { name: 'Older changes' }).click()
+    await rows.getByText('Added Eggs').waitFor()
+    assert.equal(await rows.count(), 1)
+    await page.getByRole('link', { name: 'Latest changes' }).click()
+    await rows.first().getByText('25 → 26 each').waitFor()
+    await checked(
+      owner.supabase.from('products').update({ min_quantity: 3, target_quantity: 12 }).eq('id', id),
+    )
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.match(await rows.first().innerText(), /Target Unset → 12 each/)
+    await rows.first().getByRole('link', { name: 'Edited Eggs' }).click()
+    await page.getByRole('heading', { name: 'Stock history' }).waitFor()
+    await link.click()
+    await page.getByRole('link', { name: 'View inventory' }).click()
+    await page.getByRole('heading', { name: 'Kitchen inventory' }).waitFor()
+  },
+)
