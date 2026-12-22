@@ -425,7 +425,7 @@ test(
     assert.equal(await list.getAttribute('aria-pressed'), 'false')
     assert.deepEqual(await rows.allTextContents(), before)
     async function checkMobileControls() {
-      const fallback = rows.filter({ hasText: longName }).locator('svg:not(a svg)')
+      const fallback = rows.filter({ hasText: longName }).locator('svg:not(a svg, button svg)')
       assert.ok(await fallback.isVisible())
       for (const control of [grid, list, ...(await rows.getByRole('link').all())]) {
         const box = await control.boundingBox()
@@ -706,3 +706,55 @@ test('the inventory illustration and category open the product editor', chromeOn
     await page.getByRole('button', { name: 'Grid view' }).click()
   }
 })
+
+test(
+  'one tap updates inventory status and shopping counts in list and grid',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs', {
+      p_unit: 'mL',
+      p_opening_quantity: '12.5',
+    })
+    await page.goto(new URL('/inventory', app).href, {
+      waitUntil: 'networkidle',
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const consume = button('Consume Milk')
+    await consume.click()
+    await button('Out of stock (1)').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    assert.ok(await consume.isDisabled())
+    await button('Grid view').click()
+    await button('Restock Milk').click()
+    await page.getByText('50 mL', { exact: true }).waitFor()
+    await button('In stock (1)').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+  },
+)
+
+test(
+  'one tap retry after a lost response preserves every rapid restock exactly once',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const restock = page.getByRole('button', { name: 'Restock Eggs' })
+    await page.route(
+      '**/inventory',
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await restock.click({ clickCount: 3 })
+    await page.getByRole('button', { name: 'Retry change' }).click()
+    await page.getByText('3 each', { exact: true }).waitFor()
+    await page.getByText('Eggs stock updated.').waitFor()
+    await page.reload()
+    await page.getByText('3 each', { exact: true }).waitFor()
+  },
+)

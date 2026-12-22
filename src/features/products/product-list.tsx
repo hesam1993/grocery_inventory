@@ -5,6 +5,7 @@ import {
   History,
   LayoutGrid,
   List,
+  Minus,
   Pencil,
   Plus,
   Search,
@@ -14,6 +15,7 @@ import {
 import Link from 'next/link'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 
+import { useStockSteps, type StockContext } from './use-stock-steps'
 import { ProductSummary, statusLabels, type StockStatus } from './product-summary'
 import { ProductView } from './product-view'
 import styles from './product-list.module.css'
@@ -40,11 +42,14 @@ export function ProductList({
   products,
   section,
   savedId,
+  stockContext,
 }: {
+  stockContext?: StockContext
   savedId?: number
   products: Product[]
   section: 'inventory' | 'shopping' | 'archive'
 }) {
+  const steps = useStockSteps()
   const [grid] = useContext(ProductView)
   const [criteria, setCriteria] = useState(initial)
   const search = useRef<HTMLInputElement>(null)
@@ -160,7 +165,26 @@ export function ProductList({
       ) : shopping ? (
         <ShoppingRows layout={layout} products={visible} />
       ) : (
-        <InventoryRows layout={layout} products={visible} archived={archived} />
+        <InventoryRows
+          layout={layout}
+          products={visible}
+          archived={archived}
+          onStep={
+            stockContext && !steps.retry
+              ? (product, movement) => steps.tap(stockContext, product, movement)
+              : undefined
+          }
+        />
+      )}
+      {steps.message && (
+        <div className={styles.feedback} role={steps.error ? 'alert' : 'status'}>
+          {steps.message}
+          {steps.retry && (
+            <button type="button" onClick={steps.retry}>
+              Retry change
+            </button>
+          )}
+        </div>
       )}
     </>
   )
@@ -201,13 +225,15 @@ function InventoryRows({
   products,
   archived,
   layout,
+  onStep,
 }: {
+  onStep?: (product: Product, movement: 'consume' | 'restock') => void
   products: Product[]
   archived: boolean
   layout: string
 }) {
   return (
-    <ul className={layout}>
+    <ul className={archived ? layout : layout + ' ' + styles.inventory}>
       {products.map((product) => (
         <li key={product.id} id={`product-${product.id}`} tabIndex={-1}>
           <ProductSummary
@@ -217,9 +243,31 @@ function InventoryRows({
           >
             {product.category}
           </ProductSummary>
-          <span className={styles.quantity}>
-            {product.quantity} {product.unit}
-          </span>
+          <div className={styles.quantity}>
+            {!archived && (
+              <button
+                type="button"
+                aria-label={`Consume ${product.name}`}
+                disabled={!onStep || Number(product.quantity) === 0}
+                onClick={() => onStep?.(product, 'consume')}
+              >
+                <Minus size={17} aria-hidden />
+              </button>
+            )}
+            <span>
+              {product.quantity} {product.unit}
+            </span>
+            {!archived && (
+              <button
+                type="button"
+                aria-label={`Restock ${product.name}`}
+                disabled={!onStep}
+                onClick={() => onStep?.(product, 'restock')}
+              >
+                <Plus size={17} aria-hidden />
+              </button>
+            )}
+          </div>
           <Link
             href={`/inventory?stock=${product.id}`}
             aria-label={

@@ -161,6 +161,36 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   return { status: 'saved', productId: data ?? undefined }
 }
 
+const stepSubmission = stockSubmission.omit({ version: true }).extend({
+  actorId: z.uuid(),
+  movement: z.enum(['consume', 'restock']),
+})
+
+export async function stepStock(input: unknown): Promise<ProductActionResult> {
+  const request = stepSubmission.safeParse(input)
+  if (!request.success) return rejected('Reload inventory before changing stock.')
+  const { actorId, householdId, productId, unit, requestId, movement } = request.data
+  const claims = await getVerifiedClaims()
+  if (claims?.sub !== actorId) return sessionExpired
+
+  const supabase = await createClient()
+  const { error, status } = await supabase.rpc('record_stock_movement', {
+    p_household_id: householdId,
+    p_product_id: productId,
+    p_movement_type: movement,
+    p_amount: 'step',
+    p_expected_unit: unit,
+    p_request_id: requestId,
+  })
+
+  if (error && (status === 0 || status >= 500)) return unconfirmed
+  if (error?.code === '42501') return rejected('Product unavailable. Check your household access.')
+  revalidateProductViews()
+  if (error?.code === 'P1802') return rejected('Already out of stock.')
+  if (error) return rejected('Stock could not be changed. Review the product and try again.')
+  return { status: 'saved' }
+}
+
 export async function changeStock(formData: FormData): Promise<ProductActionResult> {
   if (!(await matchesSession(formData))) {
     return sessionExpired

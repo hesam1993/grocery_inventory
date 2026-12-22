@@ -219,6 +219,7 @@ async function InventoryList({
         {archived ? 'Active inventory' : 'Archived products'}
       </Link>
       <ProductList
+        stockContext={{ householdId, actorId: membership.actorId }}
         savedId={savedId}
         key={archived ? 'archive' : 'inventory'}
         section={archived ? 'archive' : 'inventory'}

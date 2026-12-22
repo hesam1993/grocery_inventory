@@ -420,3 +420,92 @@
 .productName::after {
   grid-area: details;
 }
+
+.inventory .quantity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.quantity button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #d5dad4;
+  background: #fafbf8;
+  color: #124b31;
+  cursor: pointer;
+}
+.quantity button:hover:enabled {
+  background: #def0da;
+}
+.quantity button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rows.inventory li {
+  grid-template-columns: 90px minmax(0, 1fr) 132px minmax(164px, 20%) 88px 44px;
+}
+.tiles.inventory li {
+  grid-template-areas: 'picture picture' 'details details' 'badge stock' 'quantity quantity';
+}
+.tiles.inventory .edit {
+  position: absolute;
+  grid-area: auto;
+  right: 2px;
+  top: 2px;
+  width: 44px;
+}
+@media (max-width: 880px) {
+  .rows.inventory li {
+    grid-template-columns: 58px minmax(0, 1fr) 164px 44px;
+    grid-template-areas: 'picture details stock edit' 'picture badge quantity quantity';
+  }
+}
+@media (max-width: 580px) {
+  .rows.inventory li {
+    grid-template-columns: 48px minmax(0, 1fr) 40px 44px 44px;
+    grid-template-areas: 'picture details details stock edit' 'badge badge quantity quantity quantity';
+  }
+}
+@media (min-width: 371px) and (max-width: 580px) {
+  .tiles.inventory li {
+    grid-template-areas: 'picture picture' 'details details' 'badge badge' 'quantity quantity';
+  }
+  .tiles.inventory .stock {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    grid-area: auto;
+    width: 44px;
+    border: 0;
+  }
+}
+.feedback {
+  position: fixed;
+  z-index: 10;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  padding: 12px 20px;
+  border-radius: 16px;
+  background: #152c21;
+  color: white;
+  overflow-wrap: anywhere;
+}
+.feedback[role='status'] {
+  pointer-events: none;
+}
+.feedback button {
+  min-height: 44px;
+  margin-left: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+}

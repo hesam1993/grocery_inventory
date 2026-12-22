@@ -568,3 +568,78 @@ test('a Member saves settings and a count correction once and stale edits change
   assert.equal(entries[1].new_quantity, '0.625')
   assert.equal(entries[1].user_id, actor)
 })
+
+test('one tap consumes the latest remainder once while another member consumes a step', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const guest = await member(owner)
+  const args = await productArgs(owner, houseId)
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  const tap = () => movement(houseId, id, 'consume', 'step', { p_expected_unit: 'kg' })
+  const request = tap()
+  await Promise.all([
+    checked(record(owner.supabase, tap())),
+    checked(record(guest.supabase, request)),
+  ])
+  await checked(record(guest.supabase, request))
+  const [, first, last, ...extra] = await history(owner.supabase, id)
+  assert.deepEqual(extra, [])
+  assert.equal(Number(first.new_quantity), 0.125)
+  assert.equal(Number(last.old_quantity), 0.125)
+  assert.equal(Number(last.new_quantity), 0)
+  assert.deepEqual(new Set([first.user_id, last.user_id]), new Set([owner.id, guest.id]))
+  assert.equal((await record(owner.supabase, tap())).error?.code, 'P1802')
+})
+
+test('one tap uses the product unit and rechecks access before replaying a receipt', async () => {
+  const owner = await person('Stock Owner')
+  const houseId = await household(owner)
+  const guest = await member(owner)
+  const requests = []
+  for (const [unit, amount] of [
+    ['each', '1'],
+    ['kg', '1'],
+    ['L', '1'],
+    ['g', '50'],
+    ['mL', '50'],
+  ]) {
+    const args = await productArgs(owner, houseId, {
+      p_name: 'Item ' + unit,
+      p_unit: unit,
+      p_opening_quantity: '0',
+    })
+    const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+    const tap = movement(houseId, id, 'restock', 'step', { p_expected_unit: unit })
+    requests.push(tap)
+    assert.equal(await checked(record(guest.supabase, tap)), amount)
+    const consume = { ...tap, p_movement_type: 'consume', p_request_id: randomUUID() }
+    assert.equal(await checked(record(guest.supabase, consume)), '0')
+    assert.deepEqual(
+      (await history(owner.supabase, id)).map((entry) => [
+        entry.old_quantity,
+        entry.new_quantity,
+        entry.movement_type,
+        entry.user_id,
+      ]),
+      [
+        ['0', amount, 'restock', guest.id],
+        [amount, '0', 'consume', guest.id],
+      ],
+    )
+  }
+  const membership = await checked(
+    guest.supabase.from('members').select('id').eq('user_id', guest.id).single(),
+  )
+  await checked(
+    guest.supabase.rpc('change_household_membership', {
+      p_membership_id: membership.id,
+      p_change: 'leave',
+    }),
+  )
+  const tap = requests[0]
+  assert.equal((await record(guest.supabase, tap)).error?.code, '42501')
+  assert.equal(
+    (await record(guest.supabase, { ...tap, p_request_id: randomUUID() })).error?.code,
+    '42501',
+  )
+})
