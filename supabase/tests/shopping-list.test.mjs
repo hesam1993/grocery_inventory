@@ -758,3 +758,33 @@ test(
     await page.getByText('3 each', { exact: true }).waitFor()
   },
 )
+
+test('one tap rejection stays visible when the next queued tap succeeds', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '1' })
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  await checked(
+    owner.supabase.rpc('record_stock_movement', {
+      p_household_id: houseId,
+      p_product_id: id,
+      p_expected_unit: 'each',
+      p_movement_type: 'consume',
+      p_amount: '1',
+      p_request_id: randomUUID(),
+    }),
+  )
+  await page.evaluate(() => {
+    document.querySelector('[aria-label="Consume Milk"]').click()
+    document.querySelector('[aria-label="Restock Eggs"]').click()
+  })
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Eggs' })
+    .getByText('1 each', { exact: true })
+    .waitFor()
+  const alert = page.getByRole('alert').filter({ hasText: 'Milk' })
+  await alert.waitFor({ timeout: 3000 })
+  assert.match(await alert.innerText(), /Already out of stock/)
+  assert.match(await alert.innerText(), /Eggs stock updated/)
+})

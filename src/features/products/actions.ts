@@ -166,24 +166,34 @@ const stepSubmission = stockSubmission.omit({ version: true }).extend({
   movement: z.enum(['consume', 'restock']),
 })
 
+export type StepMovement = z.infer<typeof stepSubmission>['movement']
+
+async function recordMovement(
+  request: Omit<z.infer<typeof stockSubmission>, 'version'> & { version?: string },
+  movement: StepMovement | 'correction',
+  amount: string,
+) {
+  const supabase = await createClient()
+  const { error, status } = await supabase.rpc('record_stock_movement', {
+    p_household_id: request.householdId,
+    p_product_id: request.productId,
+    p_movement_type: movement,
+    p_amount: amount,
+    p_expected_unit: request.unit,
+    p_expected_version: movement === 'correction' ? request.version : undefined,
+    p_request_id: request.requestId,
+  })
+  return { error, uncertain: error && (status === 0 || status >= 500) }
+}
+
 export async function stepStock(input: unknown): Promise<ProductActionResult> {
   const request = stepSubmission.safeParse(input)
   if (!request.success) return rejected('Reload inventory before changing stock.')
-  const { actorId, householdId, productId, unit, requestId, movement } = request.data
   const claims = await getVerifiedClaims()
-  if (claims?.sub !== actorId) return sessionExpired
+  if (claims?.sub !== request.data.actorId) return sessionExpired
 
-  const supabase = await createClient()
-  const { error, status } = await supabase.rpc('record_stock_movement', {
-    p_household_id: householdId,
-    p_product_id: productId,
-    p_movement_type: movement,
-    p_amount: 'step',
-    p_expected_unit: unit,
-    p_request_id: requestId,
-  })
-
-  if (error && (status === 0 || status >= 500)) return unconfirmed
+  const { error, uncertain } = await recordMovement(request.data, request.data.movement, 'step')
+  if (uncertain) return unconfirmed
   if (error?.code === '42501') return rejected('Product unavailable. Check your household access.')
   revalidateProductViews()
   if (error?.code === 'P1802') return rejected('Already out of stock.')
@@ -202,7 +212,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     return rejected('This stock request is unavailable. Reload the product and try again.')
   }
 
-  const { householdId, productId, unit, requestId, version } = submission.data
+  const { unit } = submission.data
   const amount = parseQuantity(formData.get('amount'), unit)
   if (!amount || (movement.data !== 'correction' && amount.thousandths === BigInt(0))) {
     const sign = movement.data === 'correction' ? 'a non-negative' : 'a positive'
@@ -210,17 +220,8 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
     return rejected(`Enter ${sign} ${precision}.`)
   }
 
-  const supabase = await createClient()
-  const { error, status } = await supabase.rpc('record_stock_movement', {
-    p_household_id: householdId,
-    p_product_id: productId,
-    p_movement_type: movement.data,
-    p_amount: amount.text,
-    p_expected_unit: unit,
-    p_expected_version: movement.data === 'correction' ? version : undefined,
-    p_request_id: requestId,
-  })
-
+  const { error, uncertain } = await recordMovement(submission.data, movement.data, amount.text)
+  if (uncertain) return unconfirmed
   if (error?.code === 'P1902') {
     return { status: 'review', message: 'Restore this product before recording stock.' }
   }
@@ -239,11 +240,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
       message: 'The stock unit changed. Review the product before saving.',
     }
   }
-  if (error) {
-    return status === 0 || status >= 500
-      ? unconfirmed
-      : rejected('Unable to record stock. Check the amount and try again.')
-  }
+  if (error) return rejected('Unable to record stock. Check the amount and try again.')
 
   revalidateProductViews()
   return { status: 'saved' }

@@ -15,6 +15,7 @@ import {
 import Link from 'next/link'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 
+import type { StepMovement } from './actions'
 import { useStockSteps, type StockContext } from './use-stock-steps'
 import { ProductSummary, statusLabels, type StockStatus } from './product-summary'
 import { ProductView } from './product-view'
@@ -227,7 +228,7 @@ function InventoryRows({
   layout,
   onStep,
 }: {
-  onStep?: (product: Product, movement: 'consume' | 'restock') => void
+  onStep?: (product: Product, movement: StepMovement) => void
   products: Product[]
   archived: boolean
   layout: string
