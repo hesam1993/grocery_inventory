@@ -98,6 +98,7 @@ test('active inventory counts each eligible product once and distinguishes zero 
   const houseId = await household(owner)
   const inventory = async () => (await owner.page('/inventory')).replaceAll('<!-- -->', '')
   const empty = await inventory()
+  assert.ok(empty.includes('aria-label="Grid view"'))
   assert.ok(empty.includes('Your inventory is empty.'))
   assert.ok(empty.includes('0 products · 0 need restocking'))
 
@@ -149,6 +150,15 @@ test('both lists offer search and categories while only inventory shows full sto
   for (const html of [inventory, shopping]) {
     assert.ok(html.includes('aria-label="Search products"'))
     assert.ok(html.includes('aria-label="Category"'))
+    for (const [view, pressed] of [
+      ['List', true],
+      ['Grid', false],
+    ]) {
+      const control = html
+        .match(/<button[^>]*>/g)
+        ?.find((tag) => tag.includes(`aria-label="${view} view"`))
+      assert.ok(control?.includes(`aria-pressed="${pressed}"`), view)
+    }
     assert.ok(/<option[^>]*>Dairy &amp; eggs<\/option>/.test(html))
   }
   assert.ok(inventory.includes('aria-label="All products (2)"'))
@@ -300,80 +310,145 @@ test('the shopping list groups eligible products and recalculates after confirme
   assert.match(await owner.page('/'), /Shopping list \(3\)/)
 })
 
-test(
-  'members can combine filters and reset them across pantry sections',
-  {
-    skip: process.env.CHECK_CHROME !== '1' && 'Set CHECK_CHROME=1 with Chrome installed',
-  },
-  async (t) => {
-    const { chromium } = await import('playwright-core')
-    const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
-    const houseId = await household(owner)
-    const browser = await chromium.launch({ channel: 'chrome' })
-    t.after(() => browser.close())
-    const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
-    page.setDefaultTimeout(10000)
-    await page.context().addCookies(
-      owner
-        .cookie()
-        .split('; ')
-        .map((pair) => {
-          const split = pair.indexOf('=')
-          return { name: pair.slice(0, split), value: pair.slice(split + 1), url: app }
-        }),
+const chromeOnly = {
+  skip: process.env.CHECK_CHROME !== '1' && 'Set CHECK_CHROME=1 with Chrome installed',
+}
+
+async function pantryBrowser(t) {
+  const { chromium } = await import('playwright-core')
+  const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
+  const houseId = await household(owner)
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
+  page.setDefaultTimeout(10000)
+  await page.context().addCookies(
+    owner
+      .cookie()
+      .split('; ')
+      .map((pair) => {
+        const split = pair.indexOf('=')
+        return {
+          name: pair.slice(0, split),
+          value: pair.slice(split + 1),
+          url: app,
+        }
+      }),
+  )
+  return { page, owner, houseId }
+}
+
+test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await page.goto(new URL('/inventory', app).href)
+  await page.getByText('Your inventory is empty.').waitFor()
+  const low = {
+    p_opening_quantity: '1',
+    p_replenish: true,
+    p_minimum: '1',
+    p_target: '3',
+  }
+  await add(owner, houseId, 'Whole milk', 'Dairy & eggs', low)
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', low)
+  await add(owner, houseId, 'Chocolate milk', 'Dairy & eggs')
+  await add(owner, houseId, 'Oat milk', 'Drinks')
+  await page.reload({ waitUntil: 'networkidle' })
+  const search = page.getByRole('searchbox')
+  const category = page.getByRole('combobox', { name: 'Category' })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const rows = page.getByRole('listitem')
+  const nav = page.getByRole('navigation', { name: 'Household' })
+  await search.fill('  MILk  ')
+  assert.equal(await rows.count(), 3)
+  await category.selectOption({ label: 'Dairy & eggs' })
+  assert.equal(await rows.count(), 2)
+  await button('List view').focus()
+  for (const name of ['All products (4)', 'In stock (0)', 'Running low (2)', 'Out of stock (2)']) {
+    await page.keyboard.press('Tab')
+    assert.ok(
+      await button(name).evaluate(
+        (el) => el === document.activeElement && el.scrollWidth <= el.clientWidth + 1,
+      ),
     )
-    await page.goto(new URL('/inventory', app).href)
-    await page.getByText('Your inventory is empty.').waitFor()
-    const low = { p_opening_quantity: '1', p_replenish: true, p_minimum: '1', p_target: '3' }
-    await add(owner, houseId, 'Whole milk', 'Dairy & eggs', low)
-    await add(owner, houseId, 'Eggs', 'Dairy & eggs', low)
-    await add(owner, houseId, 'Chocolate milk', 'Dairy & eggs')
-    await add(owner, houseId, 'Oat milk', 'Drinks')
-    await page.reload({ waitUntil: 'networkidle' })
-    const search = page.getByRole('searchbox')
-    const category = page.getByRole('combobox', { name: 'Category' })
-    const button = (name) => page.getByRole('button', { name, exact: true })
+    await page.keyboard.press('Space')
+    assert.equal(await button(name).getAttribute('aria-pressed'), 'true')
+  }
+  assert.equal(await rows.count(), 1)
+  await rows.getByText('Chocolate milk').waitFor()
+  await button('In stock (0)').click()
+  await page.getByRole('heading', { name: 'No matching products' }).waitFor()
+  await button('Clear filters').click()
+  assert.equal(await rows.count(), 4)
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await category.inputValue(), '')
+  await search.fill('eggs')
+  await nav.getByRole('link', { name: 'Shopping list (4)' }).click()
+  await page.waitForURL('**/shopping-list')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('milk')
+  await category.selectOption({ label: 'Drinks' })
+  assert.equal(await rows.count(), 1)
+  await rows.getByText('Oat milk').waitFor()
+  await nav.getByRole('link', { name: 'Inventory' }).click()
+  await page.waitForURL('**/inventory')
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await rows.count(), 4)
+})
+
+test(
+  'members can change view without losing filtered products and carry it between sections',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const longName = 'Milk' + 'x'.repeat(65)
+    await add(owner, houseId, longName, 'Dairy & eggs')
+    await add(owner, houseId, 'Whole milk', 'Dairy & eggs')
+    await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, {
+      waitUntil: 'networkidle',
+    })
+    const grid = page.getByRole('button', { name: 'Grid view' })
+    const list = page.getByRole('button', { name: 'List view' })
     const rows = page.getByRole('listitem')
-    const nav = page.getByRole('navigation', { name: 'Household' })
-    await search.fill('  MILk  ')
-    assert.equal(await rows.count(), 3)
-    await category.selectOption({ label: 'Dairy & eggs' })
-    assert.equal(await rows.count(), 2)
-    await category.focus()
-    for (const name of [
-      'All products (4)',
-      'In stock (0)',
-      'Running low (2)',
-      'Out of stock (2)',
-    ]) {
-      await page.keyboard.press('Tab')
+    const search = page.getByRole('searchbox')
+    await search.fill('milk')
+    const before = await rows.allTextContents()
+    assert.equal(before.length, 2)
+    await grid.press('Space')
+    assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+    assert.equal(await list.getAttribute('aria-pressed'), 'false')
+    assert.deepEqual(await rows.allTextContents(), before)
+    for (const control of [grid, list, ...(await rows.getByRole('link').all())]) {
+      const box = await control.boundingBox()
+      assert.ok(box.width >= 44 && box.height >= 44)
+    }
+    async function checkLayout(width, columns) {
+      await page.setViewportSize({ width, height: 800 })
+      const first = await rows.first().boundingBox()
+      const second = await rows.nth(1).boundingBox()
+      assert.equal(first.y === second.y, columns > 1)
       assert.ok(
-        await button(name).evaluate(
-          (el) => el === document.activeElement && el.scrollWidth <= el.clientWidth + 1,
+        await rows.evaluateAll((items) =>
+          items.every((item) => item.scrollWidth <= item.clientWidth + 1),
         ),
       )
-      await page.keyboard.press('Space')
-      assert.equal(await button(name).getAttribute('aria-pressed'), 'true')
     }
-    assert.equal(await rows.count(), 1)
-    await rows.getByText('Chocolate milk').waitFor()
-    await button('In stock (0)').click()
-    await page.getByRole('heading', { name: 'No matching products' }).waitFor()
-    await button('Clear filters').click()
-    assert.equal(await rows.count(), 4)
-    assert.equal(await search.inputValue(), '')
-    assert.equal(await category.inputValue(), '')
-    await search.fill('eggs')
-    await nav.getByRole('link', { name: 'Shopping list (4)' }).click()
+    await checkLayout(320, 1)
+    await checkLayout(390, 2)
+    await checkLayout(1280, 2)
+    const nav = page.getByRole('navigation', { name: 'Household' })
+    await nav.getByRole('link', { name: 'Shopping list (3)' }).click()
     await page.waitForURL('**/shopping-list')
-    assert.equal(await search.inputValue(), '')
+    await page.getByRole('link', { name: 'Restock Whole milk' }).waitFor()
+    assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+    await checkLayout(1280, 3)
     await search.fill('milk')
-    await category.selectOption({ label: 'Drinks' })
-    assert.equal(await rows.count(), 1)
-    await rows.getByText('Oat milk').waitFor()
+    const shopping = await rows.allTextContents()
+    await list.press('Enter')
+    assert.deepEqual(await rows.allTextContents(), shopping)
+    await checkLayout(1280, 1)
     await nav.getByRole('link', { name: 'Inventory' }).click()
     await page.waitForURL('**/inventory')
-    assert.equal(await search.inputValue(), '')
-    assert.equal(await rows.count(), 4)
+    assert.equal(await list.getAttribute('aria-pressed'), 'true')
   },
 )

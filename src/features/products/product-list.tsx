@@ -1,10 +1,21 @@
 'use client'
 
-import { ChevronDown, History, Pencil, Plus, Search, ShoppingBasket, Tag } from 'lucide-react'
+import {
+  ChevronDown,
+  History,
+  LayoutGrid,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  ShoppingBasket,
+  Tag,
+} from 'lucide-react'
 import Link from 'next/link'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 
 import { ProductSummary, statusLabels, type StockStatus } from './product-summary'
+import { ProductView } from './product-view'
 import styles from './product-list.module.css'
 
 type Product = {
@@ -19,7 +30,11 @@ type Product = {
 
 const filters = ['all', 'available', 'low', 'empty'] as const
 const labels = { all: 'All products', ...statusLabels }
-const initial = { query: '', category: '', status: 'all' as (typeof filters)[number] }
+const initial = {
+  query: '',
+  category: '',
+  status: 'all' as (typeof filters)[number],
+}
 
 export function ProductList({
   products,
@@ -28,12 +43,14 @@ export function ProductList({
   products: Product[]
   section: 'inventory' | 'shopping' | 'archive'
 }) {
+  const [grid] = useContext(ProductView)
   const [criteria, setCriteria] = useState(initial)
   const search = useRef<HTMLInputElement>(null)
   // Next keeps the previous route mounted under Activity during navigation.
   useLayoutEffect(() => () => setCriteria(initial), [])
 
   const archived = section === 'archive'
+  const layout = grid && !archived ? styles.tiles : styles.rows
   const shopping = section === 'shopping'
   const categories = [...new Set(products.map((product) => product.category))].sort((a, b) =>
     a.localeCompare(b, 'en'),
@@ -50,6 +67,7 @@ export function ProductList({
   if (!products.length)
     return (
       <div className={styles.empty}>
+        {!archived && <ViewControls />}
         <ShoppingBasket size={34} aria-hidden />
         {shopping ? (
           <h2 className="text-xl font-semibold">All stocked up</h2>
@@ -89,6 +107,7 @@ export function ProductList({
             </select>
             <ChevronDown size={16} aria-hidden />
           </label>
+          <ViewControls />
         </div>
       )}
       {section === 'inventory' && (
@@ -131,21 +150,21 @@ export function ProductList({
           </button>
         </div>
       ) : shopping ? (
-        <ShoppingRows products={visible} />
+        <ShoppingRows layout={layout} products={visible} />
       ) : (
-        <InventoryRows products={visible} archived={archived} />
+        <InventoryRows layout={layout} products={visible} archived={archived} />
       )}
     </>
   )
 }
 
-function ShoppingRows({ products }: { products: Product[] }) {
+function ShoppingRows({ products, layout }: { products: Product[]; layout: string }) {
   return (
     <div className="space-y-6">
       {[...Map.groupBy(products, (product) => product.category)].map(([category, items]) => (
         <section key={category} className="space-y-2">
           <h2 className="text-xl font-semibold tracking-tight">{category}</h2>
-          <ul className={`${styles.rows} ${styles.shopping}`}>
+          <ul className={`${layout} ${styles.shopping}`}>
             {items.map((product) => (
               <li key={product.id}>
                 <ProductSummary name={product.name} status={product.status}>
@@ -170,9 +189,17 @@ function ShoppingRows({ products }: { products: Product[] }) {
   )
 }
 
-function InventoryRows({ products, archived }: { products: Product[]; archived: boolean }) {
+function InventoryRows({
+  products,
+  archived,
+  layout,
+}: {
+  products: Product[]
+  archived: boolean
+  layout: string
+}) {
   return (
-    <ul className={styles.rows}>
+    <ul className={layout}>
       {products.map((product) => (
         <li key={product.id}>
           <ProductSummary name={product.name} status={product.status}>
@@ -205,5 +232,29 @@ function InventoryRows({ products, archived }: { products: Product[]; archived: 
         </li>
       ))}
     </ul>
+  )
+}
+
+function ViewControls() {
+  const [grid, setGrid] = useContext(ProductView)
+  return (
+    <div className={styles.views} role="group" aria-label="Product view">
+      <button
+        type="button"
+        aria-label="Grid view"
+        aria-pressed={grid}
+        onClick={() => setGrid(true)}
+      >
+        <LayoutGrid size={19} aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="List view"
+        aria-pressed={!grid}
+        onClick={() => setGrid(false)}
+      >
+        <List size={19} aria-hidden />
+      </button>
+    </div>
   )
 }

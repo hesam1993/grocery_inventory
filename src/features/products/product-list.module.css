@@ -1,5 +1,5 @@
 .archive,
-.rows a {
+:is(.rows, .tiles) a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -14,7 +14,7 @@
   padding: 0 10px;
 }
 .archive:hover,
-.rows a:hover {
+:is(.rows, .tiles) a:hover {
   background: #def0da;
 }
 .rows,
@@ -178,7 +178,7 @@
 
 .tools {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr) auto;
   gap: 16px;
 }
 .tools label {
@@ -280,8 +280,11 @@
 }
 @media (max-width: 720px) {
   .tools {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
+  }
+  .tools label:first-child {
+    grid-column: 1 / -1;
   }
   .tools label {
     gap: 8px;
@@ -303,5 +306,94 @@
   }
   .filters span {
     font-size: 12px;
+  }
+}
+
+.views {
+  display: flex;
+  gap: 8px;
+}
+.views button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  cursor: pointer;
+  border: 1px solid #cdd5cf;
+  border-radius: 10px;
+  background: white;
+}
+.views [aria-pressed='true'] {
+  color: #124b31;
+  border-color: #6fa376;
+  background: #def0da;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr));
+  gap: 16px;
+}
+.tiles li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-areas: 'picture picture' 'details details' 'badge edit' 'quantity stock';
+  grid-template-rows: auto 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  background: white;
+  border: 1px solid #dde3db;
+  border-radius: 18px;
+}
+.tiles.shopping li {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'picture' 'details' 'badge' 'restock';
+}
+.tiles .picture,
+.tiles .picture img {
+  height: 110px;
+  max-height: 110px;
+}
+.tiles .details {
+  align-self: start;
+  text-align: center;
+}
+.tiles .stock span {
+  display: none;
+}
+.tiles .quantity {
+  text-align: center;
+  padding: 0;
+}
+.tiles.shopping .badge {
+  justify-self: center;
+}
+@media (min-width: 371px) and (max-width: 580px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .tiles li {
+    position: relative;
+    grid-template-areas: 'picture picture' 'details details' 'badge badge' 'quantity stock';
+    gap: 8px;
+    padding: 12px 6px;
+  }
+  .tiles .edit {
+    grid-area: auto;
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 44px;
+  }
+  .tiles .badge {
+    justify-self: center;
+  }
+  .tiles .picture,
+  .tiles .picture img {
+    height: 78px;
+    width: 70px;
+    justify-self: center;
   }
 }
