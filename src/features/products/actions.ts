@@ -200,7 +200,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
   if (error?.code === 'P1803') {
     return {
       status: 'review',
-      message: `Stock changed to ${error.details} ${unit}. Review the current stock before submitting a correction.`,
+      message: `This product changed. Current stock is ${error.details} ${unit}. Review it before correcting the count.`,
     }
   }
   if (error?.code === 'P1702') {

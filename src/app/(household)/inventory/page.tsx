@@ -97,7 +97,7 @@ async function ProductDetails({
     )
   }
 
-  let product: ProductSettings | undefined
+  let product: ProductSettings | null | undefined
 
   if (params.edit !== undefined) {
     const id = typeof params.edit === 'string' ? productId.safeParse(params.edit) : null
@@ -111,18 +111,7 @@ async function ProductDetails({
           .maybeSingle()
       : { data: null, error: null }
 
-    if (error || !data) {
-      return (
-        <>
-          <p role="alert">This product is unavailable.</p>
-          <Link href="/inventory" className="underline">
-            Back to inventory
-          </Link>
-        </>
-      )
-    }
-
-    product = data
+    product = error ? null : data
   }
 
   const { data: categories, error: categoryError } = await supabase
@@ -130,16 +119,12 @@ async function ProductDetails({
     .select('id, name')
     .order('name')
 
-  if (categoryError) {
-    return <p role="alert">Unable to load categories. Reload the page to try again.</p>
-  }
-
   return (
     <ProductForm
-      key={product?.id ?? 'new'}
+      key={params.edit === undefined ? 'add' : `edit-${params.edit}`}
       householdId={householdId}
       actorId={actorId}
-      categories={categories}
+      categories={categoryError ? null : categories}
       product={product}
     />
   )

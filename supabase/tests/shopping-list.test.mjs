@@ -615,3 +615,94 @@ test('direct edit links keep inventory present and exclude another household’s
   assert.ok(!denied.includes('Private groceries'))
   assert.ok(!denied.includes('<dialog'))
 })
+
+test(
+  'a rename prompts review of an open correction without claiming the count changed',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+    await page.goto(new URL('/inventory?stock=' + id, app).href, { waitUntil: 'networkidle' })
+    await page.getByLabel('Movement', { exact: true }).selectOption('correction')
+    await page.getByLabel('Counted amount').fill('4')
+    const { category_id } = await checked(
+      owner.supabase.from('products').select('category_id').eq('id', id).single(),
+    )
+    await checked(
+      owner.supabase.rpc('save_product', {
+        p_household_id: houseId,
+        p_product_id: id,
+        p_category_id: category_id,
+        p_name: 'Whole milk',
+        p_expected_unit: 'each',
+        p_unit: 'each',
+        p_replenish: false,
+      }),
+    )
+    await page.getByRole('button', { name: 'Save stock movement' }).click()
+    await page.getByRole('button', { name: 'Review current stock' }).waitFor()
+    assert.match(
+      await page.getByRole('alert').filter({ hasText: '2 each' }).innerText(),
+      /product changed.*2 each/i,
+    )
+  },
+)
+
+test(
+  'household revalidation preserves the opener and an archived product draft',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const edit = page.getByRole('link', { name: 'Edit Milk' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    async function refocus() {
+      const checkedAccess = page.waitForResponse('**/household-access')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await checkedAccess
+      await page.waitForLoadState('networkidle')
+    }
+    await edit.press('Enter')
+    await name.fill('Draft')
+    await refocus()
+    assert.equal(await name.inputValue(), 'Draft')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await edit.evaluate((element) => element === document.activeElement))
+    await edit.click()
+    await name.fill('New draft')
+    await checked(
+      owner.supabase.rpc('change_product_archive', {
+        p_household_id: houseId,
+        p_product_id: id,
+        p_operation: 'archive',
+        p_expected_version: '0',
+        p_expected_unit: 'each',
+        p_request_id: randomUUID(),
+      }),
+    )
+    await refocus()
+    await dialog.getByText(/unavailable/).waitFor({ timeout: 2500 })
+    assert.equal(await name.inputValue(), 'New draft')
+    assert.ok(await dialog.getByRole('button', { name: 'Save product' }).isDisabled())
+  },
+)
+
+test('the inventory illustration and category open the product editor', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await add(owner, houseId, 'Milk', 'Dairy & eggs')
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  const item = page.getByRole('listitem')
+  const dialog = page.getByRole('dialog', { name: 'Edit product' })
+  for (const target of [item.locator('img'), item.getByText('Dairy & eggs')]) {
+    await target.scrollIntoViewIfNeeded()
+    const { x, y, width, height } = await target.boundingBox()
+    await page.mouse.click(x + width / 2, y + height / 2)
+    await dialog.waitFor({ timeout: 2500 })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Grid view' }).click()
+  }
+})

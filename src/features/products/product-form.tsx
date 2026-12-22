@@ -28,16 +28,18 @@ export type ProductSettings = {
 export function ProductForm({
   householdId,
   actorId,
-  categories,
+  categories: currentCategories,
   product: currentProduct,
 }: {
   householdId: number
   actorId: string
-  categories: Category[]
-  product?: ProductSettings
+  categories: Category[] | null
+  product?: ProductSettings | null
 }) {
   // The version and unit must stay paired with the draft across household refreshes.
   const [product] = useState(currentProduct)
+  const [categories] = useState(currentCategories)
+  const unavailable = currentProduct === null || currentCategories === null
   const { action, result, pending, retry } = useProductSubmission(saveProduct, '/inventory')
   const review = result.status === 'review'
   const [name, setName] = useState(product?.name ?? '')
@@ -49,14 +51,32 @@ export function ProductForm({
   const [quantity, setQuantity] = useState(product?.quantity ?? '0')
   const router = useRouter()
   const dialog = useRef<HTMLDialogElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const visible = useContext(HouseholdVisible)
   useLayoutEffect(() => {
-    const modal = dialog.current!
-    if (!visible) return
+    const modal = dialog.current
+    if (!visible || !modal) return
+    if (!opener.current && document.activeElement instanceof HTMLElement) {
+      opener.current = document.activeElement
+    }
     modal.showModal()
     modal.querySelector<HTMLInputElement>('input[name="name"]')?.focus()
-    return () => modal.close()
+    return () => {
+      modal.close()
+      opener.current?.focus({ preventScroll: true })
+    }
   }, [visible])
+
+  if (product === null || !categories) {
+    return (
+      <div role="alert" className="mx-auto p-4">
+        <p>This product is unavailable.</p>
+        <Link href="/inventory" className="underline">
+          Back to inventory
+        </Link>
+      </div>
+    )
+  }
 
   function dismiss() {
     if (!pending) router.replace('/inventory', { scroll: false })
@@ -87,7 +107,7 @@ export function ProductForm({
         </button>
       </div>
       <form action={action} className="space-y-4">
-        <fieldset disabled={pending || review || retry} className="space-y-4">
+        <fieldset disabled={pending || review || retry || unavailable} className="space-y-4">
           <input type="hidden" name="householdId" value={householdId} />
           <input type="hidden" name="actorId" value={actorId} />
           {product && (
@@ -206,6 +226,14 @@ export function ProductForm({
             </fieldset>
           )}
         </fieldset>
+        {unavailable && (
+          <p role="alert">
+            This product is unavailable. Your draft is still here.{' '}
+            <button type="button" className="underline" onClick={() => router.refresh()}>
+              Try again
+            </button>
+          </p>
+        )}
         {'message' in result && <p role="alert">{result.message}</p>}
         {result.status === 'session-expired' && (
           <a href="/login" target="_blank" rel="noopener" className="underline">
@@ -216,7 +244,7 @@ export function ProductForm({
           <button
             type="submit"
             className="px-4 py-2 text-white disabled:opacity-50"
-            disabled={pending || review}
+            disabled={pending || review || unavailable}
           >
             {pending ? 'Saving…' : retry ? 'Retry save' : 'Save product'}
           </button>

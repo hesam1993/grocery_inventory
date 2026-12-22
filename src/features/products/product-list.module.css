@@ -375,7 +375,6 @@
     gap: 9px;
   }
   .tiles li {
-    position: relative;
     grid-template-areas: 'picture picture' 'details details' 'badge badge' 'quantity stock';
     gap: 8px;
     padding: 12px 6px;
@@ -405,4 +404,19 @@
 }
 .productName:hover {
   text-decoration: underline;
+}
+
+/* Extend the same link over the illustration and category in either layout. */
+:is(.rows, .tiles) li {
+  position: relative;
+}
+.productName::before,
+.productName::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  grid-area: picture;
+}
+.productName::after {
+  grid-area: details;
 }
