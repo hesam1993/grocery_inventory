@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import styles from './product-list.module.css'
@@ -15,7 +16,9 @@ export function ProductSummary({
   name,
   status,
   children,
+  editId,
 }: {
+  editId?: number
   name: string
   status: StockStatus | null
   children: ReactNode
@@ -26,7 +29,21 @@ export function ProductSummary({
         <ProductPicture name={name} />
       </span>
       <div className={styles.details}>
-        <strong>{name}</strong>
+        <strong>
+          {editId ? (
+            <Link
+              className={styles.productName}
+              href={`/inventory?edit=${editId}`}
+              replace
+              scroll={false}
+              aria-haspopup="dialog"
+            >
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
+        </strong>
         <span>{children}</span>
       </div>
       {status && (

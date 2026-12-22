@@ -467,3 +467,151 @@ test(
     assert.equal(await list.getAttribute('aria-pressed'), 'true')
   },
 )
+
+test('a Member can dismiss and reopen the product dialog from inventory', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  const addLink = page.getByRole('link', { name: 'Add product' })
+  const dialog = page.getByRole('dialog')
+  const name = dialog.getByLabel('Product name')
+  await addLink.press('Enter')
+  await page.getByRole('dialog', { name: 'Add product' }).waitFor({ timeout: 3000 })
+  await name.fill('Discard me')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await addLink.evaluate((el) => el === document.activeElement))
+  await addLink.click()
+  assert.equal(await name.inputValue(), '')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.getByText('Milk', { exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit product' }).waitFor()
+  assert.equal(await name.inputValue(), 'Milk')
+  assert.equal(
+    await dialog.getByLabel('Category').locator('option:checked').innerText(),
+    'Dairy & eggs',
+  )
+  assert.equal(await dialog.getByLabel('On hand').inputValue(), '2')
+  assert.ok(await dialog.getByLabel('Stock unit').isDisabled())
+  await name.fill('Draft')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.getByRole('link', { name: 'Edit Milk', exact: true }).click()
+  assert.equal(await name.inputValue(), 'Milk')
+})
+
+test(
+  'a Member can correct invalid input, add stock and edit the count with settings',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory?add=1', app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const count = dialog.getByLabel('On hand')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    await name.fill('Rice')
+    await dialog.getByLabel('Category').selectOption({ label: 'Pantry' })
+    await count.fill('1.125')
+    await save.click()
+    await dialog.getByText(/whole number/).waitFor()
+    assert.equal(await count.inputValue(), '1.125')
+    assert.equal(await name.inputValue(), 'Rice')
+    await dialog.getByLabel('Stock unit').selectOption('kg')
+    await count.fill('1.125')
+    await dialog.getByLabel('Set minimum and target').check()
+    await dialog.getByLabel('Minimum', { exact: true }).fill('1')
+    await dialog.getByLabel('Target', { exact: true }).fill('1')
+    await save.click()
+    await dialog.getByText(/greater than the minimum/).waitFor()
+    await dialog.getByLabel('Target', { exact: true }).fill('3')
+    await save.click()
+    await page.getByText('1.125 kg', { exact: true }).waitFor()
+    await page.getByRole('link', { name: 'Edit Rice' }).click()
+    assert.equal(await dialog.getByLabel('Target', { exact: true }).inputValue(), '3')
+    await name.fill('Brown rice')
+    await count.fill('0.875')
+    await save.click()
+    await page.getByText('Brown rice', { exact: true }).waitFor()
+    await page.getByText('0.875 kg', { exact: true }).waitFor({ timeout: 3000 })
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+  },
+)
+
+test(
+  'a concurrent restock keeps the draft for review and leaves settings unchanged',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+    await page.goto(new URL('/inventory?edit=' + id, app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const count = dialog.getByLabel('On hand')
+    await name.fill('Oat milk')
+    await count.fill('5')
+    await restock(owner, houseId, id, '1', 'each')
+    await dialog.getByRole('button', { name: 'Save product' }).click()
+    await dialog.getByText(/Nothing was saved/).waitFor()
+    assert.equal(await name.inputValue(), 'Oat milk')
+    assert.equal(await count.inputValue(), '5')
+    await dialog.getByRole('button', { name: 'Review product' }).click()
+    await page.waitForLoadState('networkidle')
+    assert.equal(await name.inputValue(), 'Milk')
+    assert.equal(await count.inputValue(), '3')
+  },
+)
+
+test(
+  'a saved product is visible even if its new name no longer matches the search',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    await page.getByRole('searchbox').fill('milk')
+    await page.getByRole('link', { name: 'Edit Milk' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Product name').fill('Cream')
+    await dialog.getByRole('button', { name: 'Save product' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByRole('link', { name: 'Edit Cream' }).waitFor({ timeout: 2000 })
+  },
+)
+
+test('retrying a lost edit response confirms the same correction', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Milk', 'Dairy & eggs')
+  await page.goto(new URL('/inventory?edit=' + id, app).href, { waitUntil: 'networkidle' })
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('On hand').fill('3')
+  await page.route(
+    '**/inventory?edit=*',
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 1 },
+  )
+  await dialog.getByRole('button', { name: 'Save product' }).click()
+  await dialog.getByRole('button', { name: 'Retry save' }).click()
+  await page.getByText('3 each', { exact: true }).waitFor()
+  await dialog.waitFor({ state: 'hidden' })
+})
+
+test('direct edit links keep inventory present and exclude another household’s product', async () => {
+  const owner = await person('Inventory Owner')
+  const outsider = await person('Other Owner')
+  const id = await add(owner, await household(owner), 'Private groceries', 'Other')
+  await household(outsider)
+  const path = '/inventory?edit=' + id
+  const html = await owner.page(path)
+  assert.ok(html.includes('Kitchen inventory'))
+  assert.match(html, /<dialog[^>]*aria-labelledby="product-heading"/)
+  const denied = await outsider.page(path)
+  assert.ok(denied.includes('This product is unavailable.'))
+  assert.ok(!denied.includes('Private groceries'))
+  assert.ok(!denied.includes('<dialog'))
+})

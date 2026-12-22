@@ -28,7 +28,8 @@ export function useProductSubmission(
         request.current = null
       }
       if (result.status === 'saved') {
-        router.replace(destination)
+        const id = result.productId
+        router.replace(id ? `${destination}?saved=${id}#product-${id}` : destination)
       } else {
         submitting.current = false
       }

@@ -205,6 +205,9 @@ isOneToOne: false
 "create_product_with_stock":
 { Args: { "p_category_id": number,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_opening_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
                            },
+"edit_product_with_stock":
+{ Args: { "p_category_id": number,"p_expected_unit": string,"p_expected_version": string,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_product_id": number,"p_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
 "finish_reminder_digest":
 { Args: { "p_acceptance_uncertain"?: boolean,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_outcome": string,"p_provider_id"?: string,"p_result": string }; Returns: boolean
                            },

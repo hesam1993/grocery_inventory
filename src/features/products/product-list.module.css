@@ -1,5 +1,5 @@
 .archive,
-:is(.rows, .tiles) a {
+:is(.rows, .tiles) li > a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -14,7 +14,7 @@
   padding: 0 10px;
 }
 .archive:hover,
-:is(.rows, .tiles) a:hover {
+:is(.rows, .tiles) li > a:hover {
   background: #def0da;
 }
 .rows,
@@ -396,4 +396,13 @@
     width: 70px;
     justify-self: center;
   }
+}
+
+.productName {
+  display: block;
+  min-height: 44px;
+  align-content: center;
+}
+.productName:hover {
+  text-decoration: underline;
 }

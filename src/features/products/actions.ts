@@ -1,7 +1,6 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
@@ -10,7 +9,8 @@ import { createClient } from '@/src/lib/supabase/server'
 import { parseQuantity, stockUnits } from './stock-units'
 
 export type ProductActionResult =
-  | { status: 'idle' | 'saved' }
+  | { status: 'idle' }
+  | { status: 'saved'; productId?: number }
   | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
@@ -71,11 +71,15 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   const productId = rowId.safeParse(formData.get('productId')).data
   const expectedUnit = stockUnit.safeParse(formData.get('expectedUnit')).data
   const requestId = z.uuid().safeParse(formData.get('requestId')).data
-  const submission = formData.has('productId')
-    ? productId && expectedUnit && { productId, expectedUnit }
-    : requestId && { requestId }
-
-  if (!household.success || !submission) {
+  const version = z.string().regex(/^\d+$/).safeParse(formData.get('version')).data
+  const edit = productId &&
+    expectedUnit &&
+    version && {
+      p_product_id: productId,
+      p_expected_unit: expectedUnit,
+      p_expected_version: version,
+    }
+  if (!household.success || !requestId || (formData.has('productId') && !edit)) {
     return rejected('This product is unavailable.')
   }
   if (!name.success) {
@@ -100,17 +104,17 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
     return rejected('The target must be greater than the minimum.')
   }
 
-  const openingAmount = formData.get('openingQuantity')
-  const opening = parseQuantity(openingAmount || '0', unit.data)
-  if (!opening) {
+  const quantity = parseQuantity(formData.get('quantity'), unit.data)
+  if (!quantity) {
     return rejected(
       unit.data === 'each'
-        ? 'Enter opening stock as a whole number.'
-        : 'Enter opening stock using up to three decimal places.',
+        ? 'Enter the on-hand count as a non-negative whole number.'
+        : 'Enter a non-negative quantity with up to three decimal places.',
     )
   }
 
   const settings = {
+    p_request_id: requestId,
     p_household_id: household.data,
     p_name: name.data,
     p_category_id: category.data,
@@ -120,19 +124,24 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
     p_target: target?.text,
   }
   const supabase = await createClient()
-  const { error, status } =
-    'productId' in submission
-      ? await supabase.rpc('save_product', {
-          ...settings,
-          p_product_id: submission.productId,
-          p_expected_unit: submission.expectedUnit,
-        })
-      : await supabase.rpc('create_product_with_stock', {
-          ...settings,
-          p_opening_quantity: opening.text,
-          p_request_id: submission.requestId,
-        })
+  const { data, error, status } = edit
+    ? await supabase.rpc('edit_product_with_stock', {
+        ...settings,
+        ...edit,
+        p_quantity: quantity.text,
+      })
+    : await supabase.rpc('create_product_with_stock', {
+        ...settings,
+        p_opening_quantity: quantity.text,
+      })
 
+  if (error?.code === 'P1803') {
+    return {
+      status: 'review',
+      message:
+        'This product changed. Nothing was saved. Review the latest values before trying again.',
+    }
+  }
   if (error?.code === 'P1902') {
     return { status: 'review', message: 'Restore this product before editing its settings.' }
   }
@@ -149,29 +158,7 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   }
 
   revalidateProductViews()
-  return { status: 'saved' }
-}
-
-export async function editProduct(
-  _previous: ProductActionResult,
-  formData: FormData,
-): Promise<ProductActionResult> {
-  if (!formData.has('productId')) {
-    return rejected('This product is unavailable.')
-  }
-
-  const result = await saveProduct(formData)
-  if (result.status === 'saved') {
-    redirect('/inventory')
-  }
-  if (result.status === 'unconfirmed') {
-    return {
-      status: 'review',
-      message:
-        'We could not confirm the edit. Reload the product and review its settings before saving again.',
-    }
-  }
-  return result
+  return { status: 'saved', productId: data ?? undefined }
 }
 
 export async function changeStock(formData: FormData): Promise<ProductActionResult> {

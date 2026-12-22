@@ -1,0 +1,42 @@
+.dialog {
+  margin: auto;
+  width: min(410px, 94vw);
+  max-height: 92dvh;
+  padding: clamp(16px, 5vw, 24px);
+  border-radius: 19px;
+  background: white;
+  color: #142e21;
+  overscroll-behavior: contain;
+}
+.dialog::backdrop {
+  background: #11292066;
+  backdrop-filter: blur(3px);
+}
+.dialog label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.dialog fieldset {
+  min-width: 0;
+}
+.dialog :is(select, input:not([type='checkbox'])) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border-color: #cdd5cf;
+  border-radius: 10px;
+}
+.dialog button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.dialog button[type='submit'] {
+  background: #124b31;
+  font-weight: 600;
+  flex: 1;
+}
+.dialog [role='alert'] {
+  color: #a1321b;
+}

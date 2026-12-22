@@ -1,10 +1,12 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
 import type { ReactNode } from 'react'
 
 import styles from './pantry.module.css'
+
+export const HouseholdVisible = createContext(true)
 
 type RefreshState =
   | { status: 'idle' | 'paused' | 'offline' | 'checking' | 'failed' }
@@ -168,7 +170,7 @@ export function HouseholdView({
         </section>
       )}
       <div key={retained.scope} ref={content} hidden={!visible}>
-        {retained.children}
+        <HouseholdVisible value={visible}>{retained.children}</HouseholdVisible>
         <div className={styles.refresh}>
           <button type="button" className="min-h-11 cursor-pointer text-sm underline" onClick={refresh}>
             Refresh household

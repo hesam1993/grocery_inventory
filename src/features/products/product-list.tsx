@@ -39,7 +39,9 @@ const initial = {
 export function ProductList({
   products,
   section,
+  savedId,
 }: {
+  savedId?: number
   products: Product[]
   section: 'inventory' | 'shopping' | 'archive'
 }) {
@@ -63,6 +65,12 @@ export function ProductList({
       (status === 'all' || product.status === status) &&
       product.name.toLowerCase().includes(term),
   )
+
+  const [lastSave, setLastSave] = useState(savedId)
+  if (savedId !== lastSave) {
+    setLastSave(savedId)
+    if (savedId && !visible.some((product) => product.id === savedId)) setCriteria(initial)
+  }
 
   if (!products.length)
     return (
@@ -201,8 +209,12 @@ function InventoryRows({
   return (
     <ul className={layout}>
       {products.map((product) => (
-        <li key={product.id}>
-          <ProductSummary name={product.name} status={product.status}>
+        <li key={product.id} id={`product-${product.id}`} tabIndex={-1}>
+          <ProductSummary
+            name={product.name}
+            status={product.status}
+            editId={archived ? undefined : product.id}
+          >
             {product.category}
           </ProductSummary>
           <span className={styles.quantity}>
@@ -223,6 +235,9 @@ function InventoryRows({
           {!archived && (
             <Link
               href={`/inventory?edit=${product.id}`}
+              replace
+              scroll={false}
+              aria-haspopup="dialog"
               aria-label={`Edit ${product.name}`}
               className={styles.edit}
             >

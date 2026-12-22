@@ -15,7 +15,7 @@ import { StockPanel } from '@/src/features/products/stock-panel'
 import styles from '@/src/features/products/product-list.module.css'
 
 const productSettings =
-  'id, name, category_id, unit, unit_locked, min_quantity::text, target_quantity::text'
+  'id, name, category_id, unit, unit_locked, quantity::text, stock_version::text, min_quantity::text, target_quantity::text'
 const productId = z.coerce.number().int().positive()
 
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
@@ -41,14 +41,26 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
   }
 
   const params = await searchParams
-  if (params.stock !== undefined || params.add === '1' || params.edit !== undefined) {
+  if (params.stock !== undefined) {
     return (
       <PantryPage section="inventory">
         <ProductDetails params={params} membership={membership} />
       </PantryPage>
     )
   }
-  return <InventoryList archived={params.archived === '1'} membership={membership} />
+  const editing = params.add === '1' || params.edit !== undefined
+  return (
+    <>
+      <InventoryList
+        savedId={
+          typeof params.saved === 'string' ? productId.safeParse(params.saved).data : undefined
+        }
+        archived={!editing && params.archived === '1'}
+        membership={membership}
+      />
+      {editing && <ProductDetails params={params} membership={membership} />}
+    </>
+  )
 }
 
 type Membership = NonNullable<Awaited<ReturnType<typeof requireMembership>>>
@@ -123,16 +135,13 @@ async function ProductDetails({
   }
 
   return (
-    <>
-      <h1 className="text-2xl font-semibold">{product ? 'Edit product' : 'Add product'}</h1>
-      <ProductForm
-        key={product?.id ?? 'new'}
-        householdId={householdId}
-        actorId={actorId}
-        categories={categories}
-        product={product}
-      />
-    </>
+    <ProductForm
+      key={product?.id ?? 'new'}
+      householdId={householdId}
+      actorId={actorId}
+      categories={categories}
+      product={product}
+    />
   )
 }
 
@@ -150,9 +159,11 @@ function stockStatus(product: {
 }
 
 async function InventoryList({
+  savedId,
   archived,
   membership,
 }: {
+  savedId?: number
   archived: boolean
   membership: Membership
 }) {
@@ -213,7 +224,7 @@ async function InventoryList({
         }
       >
         {!archived && (
-          <Link href="/inventory?add=1">
+          <Link href="/inventory?add=1" replace scroll={false} aria-haspopup="dialog">
             <Plus size={21} aria-hidden /> Add product
           </Link>
         )}
@@ -223,6 +234,7 @@ async function InventoryList({
         {archived ? 'Active inventory' : 'Archived products'}
       </Link>
       <ProductList
+        savedId={savedId}
         key={archived ? 'archive' : 'inventory'}
         section={archived ? 'archive' : 'inventory'}
         products={products.map(({ id, name, unit, quantity, categories, status }) => ({

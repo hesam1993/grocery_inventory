@@ -519,3 +519,52 @@ test('a product settings form opened before archive cannot change the archived p
   assert.equal(edit.error?.code, 'P1902')
   assert.equal((await readProduct(owner.supabase, id)).unit, product.unit)
 })
+
+test('a Member saves settings and a count correction once and stale edits change neither', async () => {
+  const owner = await person('Owner')
+  const args = await productArgs(owner, await household(owner))
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  const { supabase, id: actor } = await member(owner)
+  const edit = {
+    p_household_id: args.p_household_id,
+    p_product_id: id,
+    p_category_id: args.p_category_id,
+    p_name: 'Brown rice',
+    p_unit: 'kg',
+    p_expected_unit: 'kg',
+    p_expected_version: '1',
+    p_quantity: '0.625',
+    p_replenish: true,
+    p_minimum: '1',
+    p_target: '2',
+    p_request_id: randomUUID(),
+  }
+  const save = (changes = {}) => supabase.rpc('edit_product_with_stock', { ...edit, ...changes })
+  await Promise.all([checked(save()), checked(save())])
+  const stale = await save({ p_request_id: randomUUID(), p_name: 'Stale', p_quantity: '4' })
+  assert.equal(stale.error?.code, 'P1803')
+  assert.equal((await save({ p_name: 'Different' })).error?.code, 'P1801')
+  const read = () =>
+    checked(
+      supabase
+        .from('products')
+        .select('name,quantity,min_quantity,target_quantity,stock_version')
+        .eq('id', id)
+        .single(),
+    )
+  const saved = await read()
+  assert.equal(saved.name, 'Brown rice')
+  assert.equal(saved.quantity, 0.625)
+  assert.equal(saved.min_quantity, 1)
+  assert.equal(saved.target_quantity, 2)
+  const settings = { p_expected_version: String(saved.stock_version), p_request_id: randomUUID() }
+  await checked(save({ ...settings, p_name: 'Short grain' }))
+  assert.equal((await save({ ...settings, p_request_id: randomUUID() })).error?.code, 'P1803')
+  assert.equal((await read()).name, 'Short grain')
+  const entries = await history(supabase, id)
+  assert.equal(entries.length, 2)
+  assert.equal(entries[1].movement_type, 'correction')
+  assert.equal(entries[1].old_quantity, '1.125')
+  assert.equal(entries[1].new_quantity, '0.625')
+  assert.equal(entries[1].user_id, actor)
+})
