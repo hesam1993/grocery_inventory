@@ -175,12 +175,7 @@ test('the dashboard links household members to the number of products on their s
   const outsider = await person('Shopping Outsider')
   const houseId = await household(owner)
   const otherHouseId = await household(outsider)
-  const [invitation] = await checked(owner.supabase.rpc('create_household_invitation'))
-  await checked(
-    member.supabase.rpc('redeem_household_invitation', {
-      p_token: invitation.token,
-    }),
-  )
+  await joinHousehold(owner, member)
   await add(owner, houseId, 'Shopping Rice', 'Other')
   await add(owner, houseId, 'Shopping Beans', 'Other', {
     p_opening_quantity: '1',
@@ -314,16 +309,27 @@ const chromeOnly = {
   skip: process.env.CHECK_CHROME !== '1' && 'Set CHECK_CHROME=1 with Chrome installed',
 }
 
+async function joinHousehold(owner, member) {
+  const [invitation] = await checked(owner.supabase.rpc('create_household_invitation'))
+  await checked(
+    member.supabase.rpc('redeem_household_invitation', {
+      p_token: invitation.token,
+    }),
+  )
+}
+
 async function pantryBrowser(t) {
   const { chromium } = await import('playwright-core')
   const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
   const houseId = await household(owner)
+  const member = await confirmedSession({ url, key, adminKey }, 'Pantry Member')
+  await joinHousehold(owner, member)
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
   page.setDefaultTimeout(10000)
   await page.context().addCookies(
-    owner
+    member
       .cookie()
       .split('; ')
       .map((pair) => {
@@ -418,15 +424,20 @@ test(
     assert.equal(await grid.getAttribute('aria-pressed'), 'true')
     assert.equal(await list.getAttribute('aria-pressed'), 'false')
     assert.deepEqual(await rows.allTextContents(), before)
-    for (const control of [grid, list, ...(await rows.getByRole('link').all())]) {
-      const box = await control.boundingBox()
-      assert.ok(box.width >= 44 && box.height >= 44)
+    async function checkMobileControls() {
+      const fallback = rows.filter({ hasText: longName }).locator('svg:not(a svg)')
+      assert.ok(await fallback.isVisible())
+      for (const control of [grid, list, ...(await rows.getByRole('link').all())]) {
+        const box = await control.boundingBox()
+        assert.ok(box.width >= 44 && box.height >= 44)
+      }
     }
     async function checkLayout(width, columns) {
       await page.setViewportSize({ width, height: 800 })
-      const first = await rows.first().boundingBox()
-      const second = await rows.nth(1).boundingBox()
-      assert.equal(first.y === second.y, columns > 1)
+      const tops = await rows.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().top),
+      )
+      assert.equal(tops.filter((top) => top === tops[0]).length, columns)
       assert.ok(
         await rows.evaluateAll((items) =>
           items.every((item) => item.scrollWidth <= item.clientWidth + 1),
@@ -434,6 +445,7 @@ test(
       )
     }
     await checkLayout(320, 1)
+    await checkMobileControls()
     await checkLayout(390, 2)
     await checkLayout(1280, 2)
     const nav = page.getByRole('navigation', { name: 'Household' })
@@ -441,6 +453,9 @@ test(
     await page.waitForURL('**/shopping-list')
     await page.getByRole('link', { name: 'Restock Whole milk' }).waitFor()
     assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+    await checkLayout(320, 1)
+    await checkMobileControls()
+    await checkLayout(390, 2)
     await checkLayout(1280, 3)
     await search.fill('milk')
     const shopping = await rows.allTextContents()
