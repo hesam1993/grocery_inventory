@@ -109,11 +109,11 @@ async function PantryHeader({
           ) : (
             <strong>{name}</strong>
           )}
-          <MemberList householdId={membership.house_id} readOnly />
+          <MemberList householdId={membership.house_id} />
           <ReminderSettings
             membershipId={membership.id}
             isOwner={membership.role === 'owner'}
-            timeZoneControl="link"
+            timeZoneControl={section === 'dashboard' ? 'anchor' : 'link'}
           />
         </HouseholdDialog>
       </div>

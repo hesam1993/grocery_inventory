@@ -41,7 +41,7 @@ export function HouseholdInvitations({ invitations }: { invitations: Invitation[
         <form action={revokeAction}>
           <ul className="space-y-2" aria-label="Active invitations">
             {invitations.map(({ id, expires_at }) => (
-              <li key={id} className="flex items-center justify-between gap-4">
+              <li key={id} className="flex items-center justify-between flex-wrap gap-2">
                 <span>
                   {id.slice(0, 8)} · Expires{' '}
                   <time dateTime={expires_at}>{expiryFormat.format(new Date(expires_at))} UTC</time>

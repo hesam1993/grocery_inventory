@@ -10,12 +10,16 @@ export function PantryDialog({
   title,
   headingId = 'product-heading',
   pending = false,
+  open = true,
+  fallbackFocus,
   dismiss,
   children,
 }: {
   title: string
   headingId?: string
   pending?: boolean
+  open?: boolean
+  fallbackFocus?: React.RefObject<HTMLElement | null>
   dismiss: () => void
   children: ReactNode
 }) {
@@ -24,17 +28,20 @@ export function PantryDialog({
   const visible = useContext(HouseholdVisible)
   useLayoutEffect(() => {
     const modal = dialog.current
-    if (!visible || !modal) return
+    if (!open) opener.current = null
+    if (!open || !visible || !modal) return
     if (!opener.current && document.activeElement instanceof HTMLElement) {
       opener.current = document.activeElement
     }
+    const fallback = fallbackFocus?.current
     modal.showModal()
     modal.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.focus()
     return () => {
       modal.close()
-      opener.current?.focus({ preventScroll: true })
+      const target = opener.current?.isConnected ? opener.current : fallback
+      target?.focus({ preventScroll: true })
     }
-  }, [visible])
+  }, [visible, open, fallbackFocus])
 
   return (
     <dialog

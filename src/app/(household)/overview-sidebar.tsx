@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, ChevronRight, Clock3, Users } from 'lucide-react'
+import { ArrowRight, Bell, Clock3 } from 'lucide-react'
 import Link from 'next/link'
 
 import { loadMembers } from '@/src/features/households/components/member-list'
@@ -7,16 +7,19 @@ import { activityTitle, dateTime } from '@/src/features/products/activity'
 import { ReminderConsentForm } from '@/src/features/reminders/reminder-forms'
 import { loadSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
+import { HouseholdManagement, type ManagementPanels } from './household-management'
 import styles from './dashboard.module.css'
 
 export async function OverviewSidebar({
   householdId,
   membershipId,
   isOwner,
+  panels,
 }: {
   householdId: number
   membershipId: number
   isOwner: boolean
+  panels: ManagementPanels
 }) {
   const supabase = await createClient()
   const [members, settings, activity] = await Promise.all([
@@ -27,30 +30,25 @@ export async function OverviewSidebar({
   return (
     <div className="grid gap-5">
       <section className={styles.card} aria-labelledby="overview-household">
-        <div className={styles.title}>
-          <h2 id="overview-household">
-            <Users aria-hidden />
-            Household
-          </h2>
-          <a href="#manage">
-            Manage <ArrowRight size={17} aria-hidden />
-          </a>
-        </div>
-        {members?.length ? (
-          <a className={styles.people} href="#household-members">
-            <span className="flex pl-2" aria-hidden>
-              {members.slice(0, 3).map((member) => (
-                <span key={member.membership_id} className={styles.avatar}>
-                  {initials(member.name)}
+        <HouseholdManagement
+          members={members}
+          canManage={isOwner}
+          panels={panels}
+          summary={
+            members?.length ? (
+              <>
+                <span className="flex pl-2" aria-hidden>
+                  {members.slice(0, 3).map((member) => (
+                    <span key={member.membership_id} className={styles.avatar}>
+                      {initials(member.name)}
+                    </span>
+                  ))}
                 </span>
-              ))}
-            </span>
-            {members.length} {members.length === 1 ? 'member' : 'members'}
-            <ChevronRight className="ml-auto" size={18} aria-hidden />
-          </a>
-        ) : (
-          <p role="alert">Unable to load household members. Refresh to try again.</p>
-        )}
+                {members.length} {members.length === 1 ? 'member' : 'members'}
+              </>
+            ) : null
+          }
+        />
         {!settings ? (
           <p role="alert">Unable to load reminder settings.</p>
         ) : (

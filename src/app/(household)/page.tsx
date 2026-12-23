@@ -7,7 +7,6 @@ import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
-import { MemberList } from '@/src/features/households/components/member-list'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
@@ -143,19 +142,27 @@ async function Dashboard() {
           householdId={household.id}
           membershipId={membership.id}
           isOwner={isOwner}
+          panels={{
+            invitations: isOwner && <OwnerInvitations />,
+            reminders: <ReminderSettings membershipId={membership.id} isOwner={isOwner} />,
+            householdName: isOwner ? (
+              <RenameHouseholdForm id={household.id} name={household.name} />
+            ) : (
+              <>
+                <strong>{household.name}</strong>
+                <p>Only an owner can rename this household.</p>
+              </>
+            ),
+            account: (
+              <>
+                <p>
+                  Signed in as <strong>{claims.email}</strong>
+                </p>
+                <LogoutButton />
+              </>
+            ),
+          }}
         />
-      </div>
-      <div id="manage" className={styles.management} tabIndex={-1}>
-        <div className={styles.card}>
-          <MemberList householdId={household.id} canManage={isOwner} />
-          {isOwner && <OwnerInvitations />}
-        </div>
-        <div className={styles.card}>
-          <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
-          {isOwner && <RenameHouseholdForm id={household.id} name={household.name} />}
-          <p>Welcome, {claims.email}</p>
-          <LogoutButton />
-        </div>
       </div>
     </PantryPage>
   )
