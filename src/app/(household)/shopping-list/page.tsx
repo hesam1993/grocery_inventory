@@ -7,6 +7,7 @@ import { PantryHero, PantryPage } from '@/src/features/households/components/pan
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductList } from '@/src/features/products/product-list'
+import { shoppingItems } from '@/src/features/products/shopping-items'
 import { StockForm } from '@/src/features/products/stock-form'
 import type { Database } from '@/src/types/database.types'
 
@@ -58,15 +59,9 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
     const lastProduct = data.at(-1)
     if (!lastProduct) break
 
-    for (const product of data) {
-      // The view returns trim_scale(quantity) as text. Positive entries are at or below minimum.
-      if (product.quantity === null) return <ShoppingListError />
-      products.push({
-        ...product,
-        quantity: product.quantity,
-        status: product.quantity === '0' ? 'empty' : 'low',
-      })
-    }
+    const items = shoppingItems(data)
+    if (!items) return <ShoppingListError />
+    products.push(...items)
     afterId = lastProduct.id
   }
 

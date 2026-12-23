@@ -13,7 +13,7 @@ import styles from './pantry.module.css'
 
 type PantrySection = 'dashboard' | 'inventory' | 'shopping-list' | 'activity'
 
-function initials(name: unknown, email?: string) {
+export function initials(name: unknown, email?: string) {
   const words = typeof name === 'string' ? name.trim().split(/\s+/) : []
   const first = words[0] || email || ''
   const last = words.length > 1 ? words.at(-1)! : ''
@@ -26,7 +26,7 @@ export function PantryPage({
   children,
 }: {
   section: PantrySection
-  shoppingCount?: number
+  shoppingCount?: number | null
   children: ReactNode
 }) {
   return (
@@ -53,7 +53,7 @@ async function PantryHeader({
   shoppingCount,
 }: {
   section: PantrySection
-  shoppingCount?: number
+  shoppingCount?: number | null
 }) {
   const access = await getHouseholdAccess()
   if (access.status !== 'verified' || !access.membership?.households) return null
@@ -61,7 +61,7 @@ async function PantryHeader({
   const { claims, membership, supabase } = access
   const name = membership.households.name
   let total: number | null = shoppingCount ?? null
-  if (total === null) {
+  if (shoppingCount === undefined) {
     const { count, error } = await supabase
       .from('shopping_list')
       .select('id', { count: 'exact', head: true })

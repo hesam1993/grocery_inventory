@@ -7,27 +7,7 @@ import { PantryHero, PantryPage } from '@/src/features/households/components/pan
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { historyLimit, historyPage } from '@/src/features/products/history-page'
-import type { Database } from '@/src/types/database.types'
-
-type Entry = Database['public']['Functions']['household_activity']['Returns'][number]
-
-const labels = new Map([
-  ['added', 'Added'],
-  ['undo', 'Undid stock change for'],
-  ['undo_add', 'Undid addition of'],
-  ['undo_edit', 'Undid edit to'],
-  ['edit', 'Edited'],
-  ['archive', 'Archived'],
-  ['restore', 'Restored'],
-  ['consume', 'Consumed'],
-  ['restock', 'Restocked'],
-  ['correction', 'Corrected count for'],
-])
-const dateTime = new Intl.DateTimeFormat('en', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'UTC',
-})
+import { activityTitle, dateTime, type Entry } from '@/src/features/products/activity'
 
 export default function ActivityPage({ searchParams }: PageProps<'/activity'>) {
   return (
@@ -85,9 +65,7 @@ async function Activity({ searchParams }: Pick<PageProps<'/activity'>, 'searchPa
                   className="font-bold hover:underline"
                   href={`/inventory?stock=${entry.product_id}`}
                 >
-                  {entry.previous_name
-                    ? `${entry.kind === 'undo_edit' ? 'Undid rename of' : 'Renamed'} ${entry.previous_name} to ${entry.product_name}`
-                    : `${labels.get(entry.kind) ?? entry.kind} ${entry.product_name}`}
+                  {activityTitle(entry)}
                 </Link>
                 <ChangeDetails entry={entry} />
                 <p className="mt-1 text-xs text-[#526258] sm:text-sm">

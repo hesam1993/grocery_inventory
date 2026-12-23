@@ -4,7 +4,7 @@ import { createClient } from '@/src/lib/supabase/server'
 import type { Database } from '@/src/types/database.types'
 import { HouseholdMembers, MemberLabel } from './household-members'
 
-const loadMembers = cache(async (householdId: number) => {
+export const loadMembers = cache(async (householdId: number) => {
   const supabase = await createClient()
   const members: Database['public']['Functions']['list_household_members']['Returns'] = []
   const pageSize = 1000
