@@ -8,11 +8,11 @@ import { ReminderConsentForm, TimeZoneForm } from './reminder-forms'
 export async function ReminderSettings({
   membershipId,
   isOwner,
-  compact = false,
+  timeZoneControl = 'inline',
 }: {
   membershipId: number
   isOwner: boolean
-  compact?: boolean
+  timeZoneControl?: 'inline' | 'link'
 }) {
   const { data: settings, error } = await loadSettings(membershipId)
 
@@ -23,7 +23,7 @@ export async function ReminderSettings({
         <p role="alert">Unable to load reminder settings.</p>
       ) : (
         <>
-          <p>Reminders are {settings.subscribed ? 'on' : 'off'}.</p>
+          <p role="status">Reminders are {settings.subscribed ? 'on' : 'off'}.</p>
           {settings.time_zone ? (
             <p>
               With reminders on, you can get one email a day around 6 p.m. in {settings.time_zone}.
@@ -34,7 +34,7 @@ export async function ReminderSettings({
           ) : (
             <>
               <p>A household owner needs to confirm the time zone before members can opt in.</p>
-              {isOwner && compact && (
+              {isOwner && timeZoneControl === 'link' && (
                 <Link
                   className="inline-flex min-h-11 items-center underline"
                   href="/#reminder-time-zone"
@@ -44,7 +44,7 @@ export async function ReminderSettings({
               )}
             </>
           )}
-          {isOwner && !compact && (
+          {isOwner && timeZoneControl === 'inline' && (
             <TimeZoneForm
               key={settings.time_zone}
               membershipId={membershipId}

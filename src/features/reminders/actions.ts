@@ -54,5 +54,5 @@ export async function saveReminderConsent(_previous: string, formData: FormData)
   if (data !== 'saved') return 'Unable to update reminders. Try again.'
 
   revalidatePath('/(household)', 'layout')
-  return enabled.data === 'yes' ? 'Email reminders turned on.' : 'Email reminders turned off.'
+  return ''
 }
