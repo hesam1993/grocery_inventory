@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-import { ProductDialog } from './product-dialog'
+import { PantryDialog } from '../households/components/pantry-dialog'
 import { changeStock } from './actions'
 import { useProductSubmission } from './use-product-submission'
 
@@ -122,11 +122,11 @@ export function StockForm({
 
   if (!purchase) return form
   return (
-    <ProductDialog title={`Restock ${purchase.name}`} pending={pending} dismiss={dismiss}>
+    <PantryDialog title={`Restock ${purchase.name}`} pending={pending} dismiss={dismiss}>
       <p className="mb-4">
         In stock: {purchase.quantity} {unit}
       </p>
       {form}
-    </ProductDialog>
+    </PantryDialog>
   )
 }

@@ -32,7 +32,8 @@
 .inner,
 .brand,
 .inner nav,
-.inner a,
+.inner nav a,
+.house,
 .hero a {
   display: flex;
   align-items: center;
@@ -50,13 +51,15 @@
   letter-spacing: -0.05em;
   white-space: nowrap;
 }
-.inner a {
+.inner nav a,
+.house {
   color: #142e21;
   font-weight: 550;
   min-height: 46px;
   border-radius: 10px;
 }
-.inner a:hover {
+.inner nav a:hover,
+.house:hover {
   background: #def0da;
 }
 .inner nav a {
@@ -81,6 +84,9 @@
   font-size: 13px;
   font-weight: 650;
   background: #def0da;
+}
+.house {
+  cursor: pointer;
 }
 .house span {
   max-width: 125px;
@@ -166,7 +172,8 @@
   .brand svg {
     width: 28px;
   }
-  .inner a {
+  .inner nav a,
+  .house {
     gap: 5px;
     font-size: 13px;
   }
@@ -208,4 +215,14 @@
     max-width: 52%;
     font-size: 14px;
   }
+}
+
+.settings button[type='submit'] {
+  color: white;
+  padding-inline: 14px;
+  text-decoration: none;
+}
+.settings button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }

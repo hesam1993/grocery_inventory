@@ -4,6 +4,10 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { PantryFeedback } from '@/src/features/products/pantry-feedback'
+import { ReminderSettings } from '../../reminders/reminder-settings'
+import { HouseholdDialog } from './household-dialog'
+import { RenameHouseholdForm } from './rename-household-form'
+import { MemberList } from './member-list'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
@@ -68,10 +72,10 @@ async function PantryHeader({
   return (
     <header className={styles.bar}>
       <div className={styles.inner}>
-        <div className={styles.brand}>
+        <Link href="/" className={styles.brand}>
           <ShoppingBasket size={34} strokeWidth={2.4} aria-hidden />
           My Pantry
-        </div>
+        </Link>
         <nav aria-label="Household">
           <Link href="/inventory" aria-current={section === 'inventory' ? 'page' : undefined}>
             Inventory
@@ -89,17 +93,25 @@ async function PantryHeader({
             Activity
           </Link>
         </nav>
-        <Link
-          className={styles.house}
-          href="/"
-          aria-label={`Household dashboard, ${name}`}
-          aria-current={section === 'dashboard' ? 'page' : undefined}
+        <HouseholdDialog
+          name={name}
+          trigger={
+            <>
+              <House size={20} aria-hidden />
+              <span>{name}</span>
+              <ChevronDown size={16} aria-hidden />
+              <b aria-hidden>{initials(claims.user_metadata?.name, claims.email)}</b>
+            </>
+          }
         >
-          <House size={20} aria-hidden />
-          <span>{name}</span>
-          <ChevronDown size={16} aria-hidden />
-          <b aria-hidden>{initials(claims.user_metadata?.name, claims.email)}</b>
-        </Link>
+          {membership.role === 'owner' ? (
+            <RenameHouseholdForm id={membership.house_id} name={name} />
+          ) : (
+            <strong>{name}</strong>
+          )}
+          <MemberList householdId={membership.house_id} />
+          <ReminderSettings membershipId={membership.id} isOwner={membership.role === 'owner'} compact />
+        </HouseholdDialog>
       </div>
     </header>
   )

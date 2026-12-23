@@ -3,17 +3,19 @@
 import { X } from 'lucide-react'
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 
-import { HouseholdVisible } from '../households/components/household-view'
-import styles from './product-dialog.module.css'
+import { HouseholdVisible } from './household-view'
+import styles from './pantry-dialog.module.css'
 
-export function ProductDialog({
+export function PantryDialog({
   title,
-  pending,
+  headingId = 'product-heading',
+  pending = false,
   dismiss,
   children,
 }: {
   title: string
-  pending: boolean
+  headingId?: string
+  pending?: boolean
   dismiss: () => void
   children: ReactNode
 }) {
@@ -38,14 +40,14 @@ export function ProductDialog({
     <dialog
       ref={dialog}
       className={styles.dialog}
-      aria-labelledby="product-heading"
+      aria-labelledby={headingId}
       onCancel={(event) => {
         event.preventDefault()
         dismiss()
       }}
     >
       <div className="mb-3 flex items-center justify-between">
-        <h2 id="product-heading" className="text-2xl font-semibold">
+        <h2 id={headingId} className="text-2xl font-semibold">
           {title}
         </h2>
         <button

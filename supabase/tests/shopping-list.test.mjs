@@ -1087,3 +1087,100 @@ test(
     await undo.waitFor()
   },
 )
+
+test(
+  'household dialog shows a Member the roster and unavailable reminders',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app + '/inventory')
+    const trigger = page.getByRole('button', {
+      name: 'Household settings, Shopping tests',
+    })
+    await trigger.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Household' })
+    await dialog.getByText('Pantry Member (you) · Member').waitFor()
+    await dialog.getByText('Filter Tester · Owner').waitFor()
+    assert.equal(await dialog.getByRole('textbox').count(), 0)
+    await dialog.getByText(/owner needs to confirm the time zone/i).waitFor()
+    assert.ok(await dialog.getByRole('button', { name: 'Turn on email reminders' }).isDisabled())
+    assert.equal(await dialog.getByRole('link', { name: /dashboard/i }).getAttribute('href'), '/')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await trigger.evaluate((button) => button === document.activeElement))
+  },
+)
+
+async function promoteMember(owner, member) {
+  const { id } = await checked(
+    member.supabase.from('members').select('id').eq('user_id', member.id).single(),
+  )
+  const change = (actor, action) =>
+    checked(
+      actor.supabase.rpc('change_household_membership', {
+        p_membership_id: id,
+        p_change: action,
+      }),
+    )
+  assert.equal(await change(owner, 'promote'), 'changed')
+  return () => change(member, 'step_down')
+}
+
+test(
+  'household dialog discards drafts and only saves while still an Owner',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member } = await pantryBrowser(t)
+    const stepDown = await promoteMember(owner, member)
+    await page.goto(app + '/activity')
+    const trigger = page.getByRole('button', { name: /Household settings/ })
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Household name')
+    const save = dialog.getByRole('button', { name: 'Save household name' })
+    await name.fill('Draft')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await trigger.click()
+    assert.equal(await name.inputValue(), 'Shopping tests')
+    await name.fill('   ')
+    await save.click()
+    await dialog.getByText(/between 1 and 100/).waitFor()
+    await name.fill('New pantry')
+    await save.click()
+    await trigger.getByText('New pantry').waitFor()
+    assert.equal(await stepDown(), 'changed')
+    await name.fill('Blocked')
+    await save.click()
+    await dialog.getByText(/Unable to rename/).waitFor()
+    await page.reload()
+    await trigger.click()
+    await dialog.getByText('New pantry').waitFor()
+    assert.equal(await name.count(), 0)
+  },
+)
+
+test(
+  'household dialog links to owner setup and saves personal reminder consent',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member } = await pantryBrowser(t)
+    await promoteMember(owner, member)
+    const open = () => page.getByRole('button', { name: /Household settings/ }).click()
+    await page.goto(app + '/shopping-list')
+    await open()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('link', { name: 'Set household time zone' }).click()
+    await page.getByLabel('Household time zone').fill('Europe/Rome')
+    await page.getByRole('button', { name: 'Confirm time zone' }).click()
+    await page.getByRole('button', { name: 'Save time zone' }).waitFor()
+    await page.goto(app + '/shopping-list')
+    await open()
+    await dialog.getByText(/6 p.m. in Europe\/Rome/).waitFor()
+    await dialog.getByRole('button', { name: 'Turn on email reminders' }).click()
+    await dialog.getByText('Reminders are on.').waitFor()
+    await page.reload()
+    await open()
+    await dialog.getByRole('button', { name: 'Turn off email reminders' }).click()
+    await dialog.getByText('Reminders are off.').waitFor()
+  },
+)

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { saveProduct } from './actions'
-import { ProductDialog } from './product-dialog'
+import { PantryDialog } from '../households/components/pantry-dialog'
 import { stockUnits } from './stock-units'
 import { useProductSubmission } from './use-product-submission'
 
@@ -64,7 +64,7 @@ export function ProductForm({
   }
 
   return (
-    <ProductDialog
+    <PantryDialog
       title={product ? 'Edit product' : 'Add product'}
       pending={pending}
       dismiss={dismiss}
@@ -229,6 +229,6 @@ export function ProductForm({
           Stock history and archive
         </Link>
       )}
-    </ProductDialog>
+    </PantryDialog>
   )
 }

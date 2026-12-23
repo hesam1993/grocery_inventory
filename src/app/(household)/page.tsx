@@ -6,13 +6,12 @@ import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
-import { HouseholdMembers } from '@/src/features/households/components/household-members'
+import { MemberList } from '@/src/features/households/components/member-list'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
-import type { Database } from '@/src/types/database.types'
 
 export default function HomePage() {
   return (
@@ -75,32 +74,6 @@ async function Dashboard() {
       <LogoutButton />
     </>
   )
-}
-
-async function MemberList({ householdId, canManage }: { householdId: number; canManage: boolean }) {
-  const supabase = await createClient()
-  const members: Database['public']['Functions']['list_household_members']['Returns'] = []
-  const pageSize = 1000
-
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
-      .rpc('list_household_members', { p_household_id: householdId })
-      .order('name')
-      .order('membership_id')
-      .range(offset, offset + pageSize - 1)
-
-    if (error) {
-      return <p role="alert">Unable to load household members. Reload the page to try again.</p>
-    }
-
-    members.push(...data)
-
-    if (data.length < pageSize) {
-      break
-    }
-  }
-
-  return <HouseholdMembers members={members} canManage={canManage} />
 }
 
 async function OwnerInvitations() {
