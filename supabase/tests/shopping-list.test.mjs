@@ -323,7 +323,7 @@ async function joinHousehold(owner, member) {
   )
 }
 
-async function pantryBrowser(t) {
+async function pantryBrowser(t, asOwner = false) {
   const { chromium } = await import('playwright-core')
   const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
   const houseId = await household(owner)
@@ -333,7 +333,7 @@ async function pantryBrowser(t) {
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
   page.setDefaultTimeout(10000)
-  await signInBrowser(page, member)
+  await signInBrowser(page, asOwner ? owner : member)
   return { page, owner, member, houseId }
 }
 
@@ -1185,14 +1185,14 @@ test(
     await dialog.getByRole('button', { name: 'Turn off email reminders' }).click()
     await dialog.getByText('Reminders are off.').waitFor()
     await page.goto(app + '/')
-    await page.getByRole('button', { name: 'Turn on email reminders' }).click()
-    await page.getByText('Reminders are on.').waitFor()
+    await page.getByRole('switch', { checked: false }).click()
+    await page.getByRole('switch', { checked: true }).waitFor()
     await open()
     await dialog.getByRole('button', { name: 'Turn off email reminders' }).click()
     await dialog.getByText('Reminders are off.').waitFor()
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
-    await page.getByText('Reminders are off.').waitFor()
+    await page.getByRole('switch', { checked: false }).waitFor()
     assert.equal(await page.getByText('Email reminders turned on.').count(), 0)
   },
 )
@@ -1424,8 +1424,8 @@ test(
     await page.getByRole('switch', { checked: true }).waitFor()
     await page.reload({ waitUntil: 'networkidle' })
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
-    await page.getByRole('link', { name: 'Manage', exact: true }).click()
-    await page.waitForURL('**/#manage')
+    await page.getByRole('button', { name: 'Manage', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await activity.getByRole('link', { name: 'View all' }).click()
     await page.waitForURL('**/activity')
   },
@@ -1454,3 +1454,149 @@ test('dashboard overview reflows long names without clipping controls', chromeOn
     )
   }
 })
+
+test(
+  'dashboard Manage returns to each menu item and closes to the original trigger',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    const manage = page.getByRole('button', { name: 'Manage', exact: true })
+    assert.equal(await manage.count(), 1)
+    await manage.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const back = button('Back to Manage household')
+    assert.equal(await back.count(), 0)
+    for (const section of ['Members', 'Reminders', 'Household name', 'Account']) {
+      const item = button(section)
+      await item.press('Enter')
+      await page.getByRole('dialog', { name: section, exact: true }).waitFor()
+      assert.ok(
+        await dialog.evaluate(
+          (el) =>
+            el.contains(document.activeElement) &&
+            el.scrollWidth <= el.clientWidth + 1 &&
+            [...el.querySelectorAll('button')].every(
+              (button) => button.offsetHeight >= 44 && button.offsetWidth >= 44,
+            ),
+        ),
+      )
+      if (section === 'Members') {
+        await button('Leave household').waitFor()
+        assert.equal(await button('Create invitation').count(), 0)
+      } else if (section === 'Reminders') {
+        assert.ok(await button('Turn on email reminders').isDisabled())
+        assert.equal(await dialog.getByRole('textbox').count(), 0)
+      } else if (section === 'Household name') {
+        await dialog.getByText('Shopping tests').waitFor()
+        assert.equal(await dialog.getByRole('textbox').count(), 0)
+      } else {
+        await dialog.getByText(/@example.com/).waitFor()
+        await button('Logout').waitFor()
+      }
+      await back.press('Enter')
+      await item.waitFor()
+      assert.ok(await item.evaluate((el) => el === document.activeElement))
+    }
+    await button('Account').click()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await manage.evaluate((el) => el === document.activeElement))
+    const summary = page.getByRole('button', { name: '2 members' })
+    await summary.click()
+    await page.getByRole('dialog', { name: 'Members' }).waitFor()
+    assert.equal(await back.count(), 0)
+    await button('Close').click()
+    assert.ok(await summary.evaluate((el) => el === document.activeElement))
+  },
+)
+
+test(
+  'dashboard owner can cancel removal, manage invitations and confirm removal',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t, true)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Manage', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    await button('Members').click()
+    await dialog.getByText(/Promote another member/).waitFor()
+    assert.equal(await button('Leave household').count(), 0)
+    await button('Remove').click()
+    await button('Back to Members').press('Enter')
+    assert.ok(await button('Remove').evaluate((el) => el === document.activeElement))
+    await button('Create invitation').click()
+    await dialog.getByRole('link', { name: 'Invitation link' }).waitFor()
+    await button('Revoke').click()
+    await button('Revoke').waitFor({ state: 'hidden' })
+    await button('Remove').click()
+    await dialog.getByText(/Remove Pantry Member/).waitFor()
+    await button('Confirm removal').click()
+    await button('Create invitation').waitFor()
+    await button('Remove').waitFor({ state: 'hidden' })
+    await button('Close').click()
+    await page.getByRole('button', { name: '1 member' }).waitFor()
+  },
+)
+
+test(
+  'dashboard owner saves refresh the overview and header and Back discards a failed draft',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t, true)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const header = page.getByRole('button', { name: /Household settings,/ })
+    await header.click()
+    await dialog.getByRole('link', { name: 'Set household time zone' }).click()
+    await dialog.getByLabel('Household time zone').fill('Europe/Rome')
+    await button('Confirm time zone').click()
+    await button('Save time zone').waitFor()
+    await button('Close').click()
+    await page.getByText('6 p.m. · Europe/Rome').waitFor()
+    await page.getByRole('button', { name: 'Manage', exact: true }).click()
+    await button('Household name').click()
+    const name = dialog.getByLabel('Household name', { exact: true })
+    await name.fill('   ')
+    await button('Save household name').click()
+    await dialog.getByRole('alert').waitFor()
+    await button('Back to Manage household').click()
+    await button('Household name').click()
+    assert.equal(await name.inputValue(), 'Shopping tests')
+    await name.fill('New pantry')
+    await button('Save household name').click()
+    await dialog.getByText('Household name updated.').waitFor()
+    await button('Close').click()
+    await page.getByRole('heading', { name: 'New pantry' }).waitFor()
+    assert.equal(await header.getAttribute('aria-label'), 'Household settings, New pantry')
+  },
+)
+
+test(
+  'dashboard Members handles a promotion and a change of access during rename',
+  chromeOnly,
+  async (t) => {
+    const { page, owner } = await pantryBrowser(t, true)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Manage', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    await button('Members').click()
+    await button('Promote to owner').click()
+    await button('Step down').waitFor()
+    await button('Back to Manage household').click()
+    await button('Household name').click()
+    await dialog.getByLabel('Household name', { exact: true }).fill('Blocked')
+    await changeMembership(owner, owner, 'step_down')
+    await button('Save household name').click()
+    await dialog.getByText(/Check that you are an owner/).waitFor()
+    await button('Close').click()
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: '2 members' }).click()
+    await button('Leave household').waitFor()
+    assert.equal(await button('Create invitation').count(), 0)
+  },
+)

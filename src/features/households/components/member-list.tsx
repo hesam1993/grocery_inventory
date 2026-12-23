@@ -2,7 +2,7 @@ import { cache } from 'react'
 
 import { createClient } from '@/src/lib/supabase/server'
 import type { Database } from '@/src/types/database.types'
-import { HouseholdMembers, MemberLabel } from './household-members'
+import { MemberLabel } from './household-members'
 
 export const loadMembers = cache(async (householdId: number) => {
   const supabase = await createClient()
@@ -30,17 +30,11 @@ export const loadMembers = cache(async (householdId: number) => {
   return members
 })
 
-type MemberListProps = { householdId: number } & (
-  | { readOnly: true }
-  | { readOnly?: false; canManage: boolean }
-)
-
-export async function MemberList(props: MemberListProps) {
-  const members = await loadMembers(props.householdId)
+export async function MemberList({ householdId }: { householdId: number }) {
+  const members = await loadMembers(householdId)
   if (!members) {
     return <p role="alert">Unable to load household members. Reload the page to try again.</p>
   }
-  if (!props.readOnly) return <HouseholdMembers members={members} canManage={props.canManage} />
   return (
     <ul aria-label="Household members">
       {members.map(({ membership_id, ...member }) => (

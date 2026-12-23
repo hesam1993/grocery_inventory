@@ -12,7 +12,7 @@ export async function ReminderSettings({
 }: {
   membershipId: number
   isOwner: boolean
-  timeZoneControl?: 'inline' | 'link'
+  timeZoneControl?: 'inline' | 'link' | 'anchor'
 }) {
   const settings = await loadSettings(membershipId)
 
@@ -41,6 +41,11 @@ export async function ReminderSettings({
                 >
                   Set household time zone
                 </Link>
+              )}
+              {isOwner && timeZoneControl === 'anchor' && (
+                <a className="inline-flex min-h-11 items-center underline" href="#reminder-time-zone">
+                  Set household time zone
+                </a>
               )}
             </>
           )}

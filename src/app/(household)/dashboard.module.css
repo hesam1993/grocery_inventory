@@ -1,5 +1,4 @@
-.overview,
-.management {
+.overview {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 24px;
@@ -72,7 +71,10 @@
 .product:hover {
   background: #f1f7ed;
 }
-.overview a:not(.product) {
+.overview a:not(.product),
+.manage,
+.people {
+  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -88,23 +90,8 @@
   justify-content: center;
   padding-top: 5px;
 }
-.management {
-  scroll-margin-top: 16px;
-}
-.management .card {
-  display: grid;
-  gap: 24px;
-  padding-block: 22px;
-}
-.management .card > * {
-  min-width: 0;
-}
-.management input {
-  max-width: 100%;
-}
 @media (max-width: 960px) {
-  .overview,
-  .management {
+  .overview {
     gap: 14px;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   }
@@ -130,8 +117,7 @@
   }
 }
 @media (max-width: 760px) {
-  .overview,
-  .management {
+  .overview {
     grid-template-columns: 100%;
   }
   .title h2 {
@@ -147,7 +133,8 @@
     display: none;
   }
 }
-.overview a.people {
+.overview .people {
+  width: 100%;
   color: #142e21;
   gap: 14px;
   padding-block: 7px 17px;
@@ -258,4 +245,67 @@
     grid-column: 2;
     text-align: left;
   }
+}
+.manage:hover,
+.people:hover,
+.back:hover {
+  text-decoration: underline;
+}
+.panel {
+  overflow-wrap: anywhere;
+}
+.panel .option,
+.panel .back {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #124b31;
+  font-weight: 600;
+  text-align: left;
+}
+.panel .option {
+  padding: 15px 10px;
+  border-radius: 0;
+  min-height: 56px;
+}
+.option + .option {
+  border-top: 1px solid #dfe5dd;
+}
+.panel .option:hover {
+  background: #f1f7ed;
+}
+.panel .back {
+  font-size: 14px;
+  margin-bottom: 12px;
+  gap: 6px;
+}
+.panel section + section {
+  margin-top: 16px;
+  border-top: 1px solid #dfe5dd;
+  padding-top: 16px;
+}
+.panel button[type='submit'] {
+  padding: 8px 14px;
+  color: white;
+  text-decoration: none;
+  background: #124b31;
+  border-radius: 10px;
+  font-weight: 600;
+  flex: initial;
+  min-width: 44px;
+}
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.panel button:not(:disabled):hover {
+  filter: brightness(0.91);
+}
+.panel :is(input, form, span) {
+  min-width: 0;
+}
+
+.panel button[value='remove'] {
+  background: #9e3327;
 }
