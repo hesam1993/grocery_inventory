@@ -3,10 +3,15 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
+import { PantryFeedback } from '@/src/features/products/pantry-feedback'
+import { ReminderSettings } from '../../reminders/reminder-settings'
+import { HouseholdDialog } from './household-dialog'
+import { RenameHouseholdForm } from './rename-household-form'
+import { MemberList } from './member-list'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
-type PantrySection = 'dashboard' | 'inventory' | 'shopping-list'
+type PantrySection = 'dashboard' | 'inventory' | 'shopping-list' | 'activity'
 
 function initials(name: unknown, email?: string) {
   const words = typeof name === 'string' ? name.trim().split(/\s+/) : []
@@ -28,8 +33,19 @@ export function PantryPage({
     <>
       <PantryHeader section={section} shoppingCount={shoppingCount} />
       <main className="mx-auto space-y-4">{children}</main>
+      <LatestChange />
     </>
   )
+}
+
+async function LatestChange() {
+  const access = await getHouseholdAccess()
+  if (access.status !== 'verified' || !access.membership) return null
+  const householdId = access.membership.house_id
+  const { data } = await access.supabase.rpc('latest_pantry_action', {
+    p_household_id: householdId,
+  }).maybeSingle()
+  return <PantryFeedback householdId={householdId} action={data} />
 }
 
 async function PantryHeader({
@@ -56,10 +72,10 @@ async function PantryHeader({
   return (
     <header className={styles.bar}>
       <div className={styles.inner}>
-        <div className={styles.brand}>
+        <Link href="/" className={styles.brand}>
           <ShoppingBasket size={34} strokeWidth={2.4} aria-hidden />
           My Pantry
-        </div>
+        </Link>
         <nav aria-label="Household">
           <Link href="/inventory" aria-current={section === 'inventory' ? 'page' : undefined}>
             Inventory
@@ -73,18 +89,33 @@ async function PantryHeader({
           >
             Shopping list <span>{total ?? '–'}</span>
           </Link>
+          <Link href="/activity" aria-current={section === 'activity' ? 'page' : undefined}>
+            Activity
+          </Link>
         </nav>
-        <Link
-          className={styles.house}
-          href="/"
-          aria-label={`Household dashboard, ${name}`}
-          aria-current={section === 'dashboard' ? 'page' : undefined}
+        <HouseholdDialog
+          name={name}
+          trigger={
+            <>
+              <House size={20} aria-hidden />
+              <span>{name}</span>
+              <ChevronDown size={16} aria-hidden />
+              <b aria-hidden>{initials(claims.user_metadata?.name, claims.email)}</b>
+            </>
+          }
         >
-          <House size={20} aria-hidden />
-          <span>{name}</span>
-          <ChevronDown size={16} aria-hidden />
-          <b aria-hidden>{initials(claims.user_metadata?.name, claims.email)}</b>
-        </Link>
+          {membership.role === 'owner' ? (
+            <RenameHouseholdForm id={membership.house_id} name={name} />
+          ) : (
+            <strong>{name}</strong>
+          )}
+          <MemberList householdId={membership.house_id} readOnly />
+          <ReminderSettings
+            membershipId={membership.id}
+            isOwner={membership.role === 'owner'}
+            timeZoneControl="link"
+          />
+        </HouseholdDialog>
       </div>
     </header>
   )
@@ -93,19 +124,23 @@ async function PantryHeader({
 export function PantryHero({
   title,
   count,
+  summary,
   children,
 }: {
   title: string
   count?: number
+  summary?: string
   children?: ReactNode
 }) {
   return (
     <div className={styles.hero}>
       <Image src="/pantry/market.webp" alt="" width={1100} height={550} unoptimized />
       <h1>{title}</h1>
+      {count === undefined && summary && <p>{summary}</p>}
       {count !== undefined && (
         <p>
           {count} {count === 1 ? 'product' : 'products'}
+          {summary && ` · ${summary}`}
         </p>
       )}
       {children}

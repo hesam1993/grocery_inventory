@@ -84,7 +84,7 @@ export async function renameHousehold(
     }
   }
 
-  revalidatePath('/')
+  revalidatePath('/(household)', 'layout')
   return { message: 'Household name updated.' }
 }
 

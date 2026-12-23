@@ -2,12 +2,13 @@ import Link from 'next/link'
 
 import { createClient } from '@/src/lib/supabase/server'
 
+import { historyLimit, historyPage } from './history-page'
 import { ProductArchiveForm } from './product-archive-form'
 import { StockForm } from './stock-form'
 
-const pageSize = 25
 const movementLabels = new Map([
   ['opening', 'Opening stock'],
+  ['undo', 'Undo'],
   ['consume', 'Consumption'],
   ['restock', 'Restock'],
   ['correction', 'Count correction'],
@@ -50,15 +51,14 @@ export async function StockPanel({
 
   const historyQuery = supabase
     .from('stock_history')
-    .select('id,old_quantity::text,new_quantity::text,movement_type,actor_name,created_at')
+    .select('id,old_quantity::text,new_quantity::text,movement_type,actor_name,created_at,unit')
     .eq('product_id', product.id)
     .order('id', { ascending: false })
-    .limit(pageSize + 1)
+    .limit(historyLimit)
   const { data: history, error: historyError } = await (before === undefined
     ? historyQuery
     : historyQuery.lt('id', before))
-  const entries = history?.slice(0, pageSize)
-  const older = history && history.length > pageSize ? entries?.at(-1)?.id : undefined
+  const { entries, older } = historyPage(history)
 
   const archived = product.archived_at !== null
 
@@ -105,7 +105,7 @@ export async function StockPanel({
               <li key={entry.id} className="py-2">
                 <p>{movementLabels.get(entry.movement_type) ?? entry.movement_type}</p>
                 <p>
-                  {entry.old_quantity} → {entry.new_quantity} {product.unit}
+                  {entry.old_quantity} → {entry.new_quantity} {entry.unit}
                 </p>
                 <p className="text-sm">
                   {entry.actor_name ?? 'Unknown member'} ·{' '}

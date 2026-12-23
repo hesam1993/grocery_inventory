@@ -15,5 +15,10 @@ export async function requireMembership() {
     redirect('/')
   }
 
-  return { supabase, householdId: membership.house_id, actorId: claims.sub }
+  return {
+    supabase,
+    householdId: membership.house_id,
+    householdName: membership.households?.name,
+    actorId: claims.sub,
+  }
 }

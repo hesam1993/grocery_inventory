@@ -107,14 +107,14 @@ isOneToOne: false
                   ]
                 },"stock_history": {
                   Row: {
-                    "actor_name": string | null,"created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id": string | null
+                    "actor_name": string | null,"created_at": string,"id": number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"unit": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type": string,"new_quantity": number,"old_quantity": number,"product_id": number,"unit": string,"user_id"?: string | null
                   }
                   Update: {
-                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"user_id"?: string | null
+                    "actor_name"?: string | null,"created_at"?: string,"id"?: number,"movement_type"?: string,"new_quantity"?: number,"old_quantity"?: number,"product_id"?: number,"unit"?: string,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -205,14 +205,30 @@ isOneToOne: false
 "create_product_with_stock":
 { Args: { "p_category_id": number,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_opening_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
                            },
+"dismiss_pantry_action":
+{ Args: { "p_household_id": number,"p_token": string }; Returns: undefined
+                           },
+"edit_product_with_stock":
+{ Args: { "p_category_id": number,"p_expected_unit": string,"p_expected_version": string,"p_household_id": number,"p_minimum"?: string,"p_name": string,"p_product_id": number,"p_quantity": string,"p_replenish": boolean,"p_request_id": string,"p_target"?: string,"p_unit": string }; Returns: number
+                           },
 "finish_reminder_digest":
 { Args: { "p_acceptance_uncertain"?: boolean,"p_attempt_id": string,"p_id": string,"p_now"?: string,"p_outcome": string,"p_provider_id"?: string,"p_result": string }; Returns: boolean
+                           },
+"household_activity":
+{ Args: { "p_before"?: number,"p_household_id": number,"p_limit"?: number }; Returns: {
+              "actor_name": string,"category": string,"id": number,"kind": string,"minimum": string,"new_quantity": string,"occurred_at": string,"old_quantity": string,"previous_category": string,"previous_minimum": string,"previous_name": string,"previous_target": string,"previous_unit": string,"product_id": number,"product_name": string,"target": string,"this_session": boolean,"unit": string
+            }[]
                            },
 "household_invitation_is_available":
 { Args: { "p_token": string }; Returns: boolean
                            },
 "household_session_is_valid":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"latest_pantry_action":
+{ Args: { "p_household_id": number }; Returns: {
+              "category": string,"kind": string,"minimum": string,"new_quantity": string,"old_quantity": string,"previous_name": string,"previous_unit": string,"product_name": string,"status": string,"target": string,"thresholds_changed": boolean,"token": string,"unit": string
+            }[]
                            },
 "list_household_members":
 { Args: { "p_household_id"?: number }; Returns: {
@@ -241,6 +257,9 @@ isOneToOne: false
                            },
 "set_reminder_time_zone":
 { Args: { "p_membership_id": number,"p_time_zone": string }; Returns: string
+                           },
+"undo_pantry_action":
+{ Args: { "p_household_id": number,"p_token": string }; Returns: string
                            },
 "unsubscribe_reminder_digest":
 { Args: { "p_consent_id": string }; Returns: undefined

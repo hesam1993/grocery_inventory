@@ -63,6 +63,19 @@ async function add({ supabase }, houseId, name, category, stock) {
   )
 }
 
+async function restock({ supabase }, houseId, productId, amount, unit) {
+  await checked(
+    supabase.rpc('record_stock_movement', {
+      p_household_id: houseId,
+      p_product_id: productId,
+      p_movement_type: 'restock',
+      p_amount: amount,
+      p_expected_unit: unit,
+      p_request_id: randomUUID(),
+    }),
+  )
+}
+
 test('pantry navigation follows the signed-in household across sections and direct links', async () => {
   const owner = await person('Pantry Owner')
   const houseId = await household(owner)
@@ -80,18 +93,92 @@ test('pantry navigation follows the signed-in household across sections and dire
   assert.ok(purchase.includes('Refresh household') && purchase.includes('Installation help'))
 })
 
+test('active inventory counts each eligible product once and distinguishes zero from low stock', async () => {
+  const owner = await person('Inventory Owner')
+  const houseId = await household(owner)
+  const inventory = async () => (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  const empty = await inventory()
+  assert.ok(empty.includes('aria-label="Grid view"'))
+  assert.ok(empty.includes('Your inventory is empty.'))
+  assert.ok(empty.includes('0 products · 0 need restocking'))
+
+  const settings = { p_replenish: true, p_minimum: '1', p_target: '3' }
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', settings)
+  await add(owner, houseId, 'Olive oil', 'Pantry', {
+    ...settings,
+    p_unit: 'L',
+    p_opening_quantity: '0.125',
+  })
+  await add(owner, houseId, 'Bananas', 'Fruit & vegetables', {
+    ...settings,
+    p_opening_quantity: '1',
+  })
+  await add(owner, houseId, 'Coffee beans', 'Pantry', { p_opening_quantity: '1' })
+  await add(owner, houseId, 'Spaghetti', 'Pantry', { ...settings, p_opening_quantity: '2' })
+  await add(owner, houseId, 'Mystery item', 'Other')
+
+  const html = await inventory()
+  assert.ok(html.includes('6 products · 4 need restocking'))
+  assert.ok(html.includes('Shopping list (4)'))
+  const rows = html.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 6)
+  for (const [name, status] of [
+    ['Eggs', 'Out of stock'],
+    ['Mystery item', 'Out of stock'],
+    ['Bananas', 'Running low'],
+    ['Olive oil', 'Running low'],
+    ['Coffee beans', 'In stock'],
+    ['Spaghetti', 'In stock'],
+  ]) {
+    assert.ok(
+      rows.some((row) => row.includes(name) && row.includes(status)),
+      name,
+    )
+  }
+  assert.ok(rows.some((row) => row.includes('Olive oil') && row.includes('0.125 L')))
+  assert.ok(rows.some((row) => row.includes('Eggs') && row.includes('eggs.webp')))
+  assert.ok(rows.some((row) => row.includes('Mystery item') && !row.includes('<img')))
+})
+
+test('both lists offer search and categories while only inventory shows full stock counts', async () => {
+  const owner = await person('Filter Owner')
+  const houseId = await household(owner)
+  await add(owner, houseId, 'Whole milk', 'Dairy & eggs')
+  await add(owner, houseId, 'Oat milk', 'Drinks', { p_opening_quantity: '2' })
+  const inventory = (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  const shopping = (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  for (const html of [inventory, shopping]) {
+    assert.ok(html.includes('aria-label="Search products"'))
+    assert.ok(html.includes('aria-label="Category"'))
+    for (const [view, pressed] of [
+      ['List', true],
+      ['Grid', false],
+    ]) {
+      const control = html
+        .match(/<button[^>]*>/g)
+        ?.find((tag) => tag.includes(`aria-label="${view} view"`))
+      assert.ok(control?.includes(`aria-pressed="${pressed}"`), view)
+    }
+    assert.ok(/<option[^>]*>Dairy &amp; eggs<\/option>/.test(html))
+  }
+  assert.ok(inventory.includes('aria-label="All products (2)"'))
+  assert.ok(inventory.includes('aria-label="In stock (1)"'))
+  assert.ok(inventory.includes('aria-label="Running low (0)"'))
+  assert.ok(inventory.includes('aria-label="Out of stock (1)"'))
+  assert.ok(!shopping.includes('aria-label="All products'))
+  const rows = shopping.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 1)
+  assert.match(rows[0], /Whole milk/)
+  assert.doesNotMatch(rows[0], /Oat milk/)
+})
+
 test('the dashboard links household members to the number of products on their shopping list', async () => {
   const owner = await person('Shopping Owner')
   const member = await person('Shopping Member')
   const outsider = await person('Shopping Outsider')
   const houseId = await household(owner)
   const otherHouseId = await household(outsider)
-  const [invitation] = await checked(owner.supabase.rpc('create_household_invitation'))
-  await checked(
-    member.supabase.rpc('redeem_household_invitation', {
-      p_token: invitation.token,
-    }),
-  )
+  await joinHousehold(owner, member)
   await add(owner, houseId, 'Shopping Rice', 'Other')
   await add(owner, houseId, 'Shopping Beans', 'Other', {
     p_opening_quantity: '1',
@@ -103,6 +190,48 @@ test('the dashboard links household members to the number of products on their s
     /<a [^>]*aria-label="Shopping list \(1\)"[^>]*href="\/shopping-list"/.test(dashboard),
     'Expected a shopping-list link with one item',
   )
+})
+
+test('a fully stocked shopping list shows zero counts and a way back to inventory', async () => {
+  const owner = await person('Stocked Owner')
+  const houseId = await household(owner)
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', { p_opening_quantity: '6' })
+  const html = (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  assert.ok(html.includes('All stocked up'))
+  assert.ok(html.includes('Shopping list (0)'))
+  assert.ok(html.includes('0 products · 0 out of stock · 0 running low'))
+  assert.ok(/href="\/inventory"[^>]*>View inventory/.test(html))
+})
+
+test('shopping rows distinguish missing targets and update after a partial purchase', async () => {
+  const owner = await person('Shopping Member')
+  const houseId = await household(owner)
+  const milk = await add(owner, houseId, 'Whole milk', 'Dairy & eggs', {
+    p_unit: 'L',
+    p_replenish: true,
+    p_minimum: '0.5',
+    p_target: '2',
+  })
+  await add(owner, houseId, 'Loose tea', 'Other')
+  const list = async () => (await owner.page('/shopping-list')).replaceAll('<!-- -->', '')
+  const before = await list()
+  assert.ok(before.includes('2 products · 2 out of stock · 0 running low'))
+  const rows = before.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 2)
+  const [dairy, other] = rows
+  assert.ok(dairy.includes('Whole milk') && dairy.includes('milk.webp'))
+  assert.ok(dairy.includes('0 L left') && dairy.includes('Suggested purchase: 2 L'))
+  assert.ok(dairy.includes('Out of stock') && dairy.includes(`?restock=${milk}`))
+  assert.ok(other.includes('Loose tea') && other.includes('0 each left'))
+  assert.ok(other.includes('Out of stock') && !other.includes('Suggested purchase'))
+  assert.ok(!other.includes('<img'))
+
+  await restock(owner, houseId, milk, '0.5', 'L')
+  const after = await list()
+  assert.ok(after.includes('Shopping list (2)'))
+  assert.ok(after.includes('2 products · 1 out of stock · 1 running low'))
+  assert.ok(after.includes('Running low') && after.includes('0.5 L left'))
+  assert.ok(after.includes('Suggested purchase: 1.5 L'))
 })
 
 test('the shopping list groups eligible products and recalculates after confirmed purchases', async () => {
@@ -129,6 +258,13 @@ test('the shopping list groups eligible products and recalculates after confirme
     }),
   )
 
+  const active = (await owner.page('/inventory')).replaceAll('<!-- -->', '')
+  assert.ok(active.includes('3 products · 3 need restocking'))
+  assert.ok(!active.includes('Archived Shopping Food'))
+  const archive = await owner.page('/inventory?archived=1')
+  assert.ok(archive.includes('View archived product Archived Shopping Food'))
+  assert.ok(archive.includes('Shopping list (3)'))
+
   const list = await owner.page('/shopping-list')
   assert.match(list, /<h2[^>]*>Drinks<\/h2>[\s\S]*Shopping Juice[\s\S]*<h2[^>]*>Other<\/h2>/)
   assert.match(list, /<h2[^>]*>Other<\/h2>/)
@@ -140,22 +276,15 @@ test('the shopping list groups eligible products and recalculates after confirme
 
   const purchase = await owner.page(`/shopping-list?restock=${oil}`)
   assert.match(purchase, /Amount bought \(L\)/)
-  assert.match(purchase, /Confirm restock/)
+  assert.match(purchase, /Confirm purchase/)
   assert.match(await owner.page('/shopping-list'), /Suggested purchase: 0\.75 L/)
 
-  await checked(
-    owner.supabase.rpc('record_stock_movement', {
-      p_household_id: houseId,
-      p_product_id: oil,
-      p_movement_type: 'restock',
-      p_amount: '0.125',
-      p_expected_unit: 'L',
-      p_request_id: randomUUID(),
-    }),
-  )
+  await restock(owner, houseId, oil, '0.125', 'L')
   const updated = await owner.page('/shopping-list')
-  assert.doesNotMatch(updated, /Shopping Oil/)
-  assert.match(updated, /Shopping Nuts/)
+  const rows = updated.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 2)
+  assert.doesNotMatch(rows.join(''), /Shopping Oil/)
+  assert.match(rows.join(''), /Shopping Nuts/)
   assert.match(await owner.page('/'), /Shopping list \(2\)/)
 
   const category = await checked(
@@ -179,4 +308,1050 @@ test('the shopping list groups eligible products and recalculates after confirme
     /Shopping Oil[\s\S]*Suggested purchase: 0\.625 L/,
   )
   assert.match(await owner.page('/'), /Shopping list \(3\)/)
+})
+
+const chromeOnly = {
+  skip: process.env.CHECK_CHROME !== '1' && 'Set CHECK_CHROME=1 with Chrome installed',
+}
+
+async function joinHousehold(owner, member) {
+  const [invitation] = await checked(owner.supabase.rpc('create_household_invitation'))
+  await checked(
+    member.supabase.rpc('redeem_household_invitation', {
+      p_token: invitation.token,
+    }),
+  )
+}
+
+async function pantryBrowser(t) {
+  const { chromium } = await import('playwright-core')
+  const owner = await confirmedSession({ url, key, adminKey }, 'Filter Tester')
+  const houseId = await household(owner)
+  const member = await confirmedSession({ url, key, adminKey }, 'Pantry Member')
+  await joinHousehold(owner, member)
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
+  page.setDefaultTimeout(10000)
+  await signInBrowser(page, member)
+  return { page, owner, member, houseId }
+}
+
+async function signInBrowser(page, member) {
+  await page.context().addCookies(
+    member
+      .cookie()
+      .split('; ')
+      .map((pair) => {
+        const split = pair.indexOf('=')
+        return {
+          name: pair.slice(0, split),
+          value: pair.slice(split + 1),
+          url: app,
+        }
+      }),
+  )
+}
+
+test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await page.goto(new URL('/inventory', app).href)
+  await page.getByText('Your inventory is empty.').waitFor()
+  const low = {
+    p_opening_quantity: '1',
+    p_replenish: true,
+    p_minimum: '1',
+    p_target: '3',
+  }
+  await add(owner, houseId, 'Whole milk', 'Dairy & eggs', low)
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs', low)
+  await add(owner, houseId, 'Chocolate milk', 'Dairy & eggs')
+  await add(owner, houseId, 'Oat milk', 'Drinks')
+  await page.reload({ waitUntil: 'networkidle' })
+  const search = page.getByRole('searchbox')
+  const category = page.getByRole('combobox', { name: 'Category' })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const rows = page.getByRole('listitem')
+  const nav = page.getByRole('navigation', { name: 'Household' })
+  await search.fill('  MILk  ')
+  assert.equal(await rows.count(), 3)
+  await category.selectOption({ label: 'Dairy & eggs' })
+  assert.equal(await rows.count(), 2)
+  await button('List view').focus()
+  for (const name of ['All products (4)', 'In stock (0)', 'Running low (2)', 'Out of stock (2)']) {
+    await page.keyboard.press('Tab')
+    assert.ok(
+      await button(name).evaluate(
+        (el) => el === document.activeElement && el.scrollWidth <= el.clientWidth + 1,
+      ),
+    )
+    await page.keyboard.press('Space')
+    assert.equal(await button(name).getAttribute('aria-pressed'), 'true')
+  }
+  assert.equal(await rows.count(), 1)
+  await rows.getByText('Chocolate milk').waitFor()
+  await button('In stock (0)').click()
+  await page.getByRole('heading', { name: 'No matching products' }).waitFor()
+  await button('Clear filters').click()
+  assert.equal(await rows.count(), 4)
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await category.inputValue(), '')
+  await search.fill('eggs')
+  await nav.getByRole('link', { name: 'Shopping list (4)' }).click()
+  await page.waitForURL('**/shopping-list')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('milk')
+  await category.selectOption({ label: 'Drinks' })
+  assert.equal(await rows.count(), 1)
+  await rows.getByText('Oat milk').waitFor()
+  await nav.getByRole('link', { name: 'Inventory' }).click()
+  await page.waitForURL('**/inventory')
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await rows.count(), 4)
+})
+
+test(
+  'members can change view without losing filtered products and carry it between sections',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const longName = 'Milk' + 'x'.repeat(65)
+    await add(owner, houseId, longName, 'Dairy & eggs')
+    await add(owner, houseId, 'Whole milk', 'Dairy & eggs')
+    await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, {
+      waitUntil: 'networkidle',
+    })
+    const grid = page.getByRole('button', { name: 'Grid view' })
+    const list = page.getByRole('button', { name: 'List view' })
+    const rows = page.getByRole('listitem')
+    const search = page.getByRole('searchbox')
+    await search.fill('milk')
+    const before = await rows.allTextContents()
+    assert.equal(before.length, 2)
+    await grid.press('Space')
+    assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+    assert.equal(await list.getAttribute('aria-pressed'), 'false')
+    assert.deepEqual(await rows.allTextContents(), before)
+    async function checkMobileControls() {
+      const fallback = rows.filter({ hasText: longName }).locator('svg:not(a svg, button svg)')
+      assert.ok(await fallback.isVisible())
+      for (const control of [grid, list, ...(await rows.getByRole('link').all())]) {
+        const box = await control.boundingBox()
+        assert.ok(box.width >= 44 && box.height >= 44)
+      }
+    }
+    async function checkLayout(width, columns) {
+      await page.setViewportSize({ width, height: 800 })
+      const tops = await rows.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().top),
+      )
+      assert.equal(tops.filter((top) => top === tops[0]).length, columns)
+      assert.ok(
+        await rows.evaluateAll((items) =>
+          items.every((item) => item.scrollWidth <= item.clientWidth + 1),
+        ),
+      )
+    }
+    await checkLayout(320, 1)
+    await checkMobileControls()
+    await checkLayout(390, 2)
+    await checkLayout(1280, 2)
+    const nav = page.getByRole('navigation', { name: 'Household' })
+    await nav.getByRole('link', { name: 'Shopping list (3)' }).click()
+    await page.waitForURL('**/shopping-list')
+    await page.getByRole('button', { name: 'Bought Whole milk' }).waitFor()
+    assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+    await checkLayout(320, 1)
+    await checkMobileControls()
+    await checkLayout(390, 2)
+    await checkLayout(1280, 3)
+    await search.fill('milk')
+    const shopping = await rows.allTextContents()
+    await list.press('Enter')
+    assert.deepEqual(await rows.allTextContents(), shopping)
+    await checkLayout(1280, 1)
+    await nav.getByRole('link', { name: 'Inventory' }).click()
+    await page.waitForURL('**/inventory')
+    assert.equal(await list.getAttribute('aria-pressed'), 'true')
+  },
+)
+
+test('a Member can dismiss and reopen the product dialog from inventory', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  const addLink = page.getByRole('link', { name: 'Add product' })
+  const dialog = page.getByRole('dialog')
+  const name = dialog.getByLabel('Product name')
+  await addLink.press('Enter')
+  await page.getByRole('dialog', { name: 'Add product' }).waitFor({ timeout: 3000 })
+  await name.fill('Discard me')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await addLink.evaluate((el) => el === document.activeElement))
+  await addLink.click()
+  assert.equal(await name.inputValue(), '')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.getByText('Milk', { exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit product' }).waitFor()
+  assert.equal(await name.inputValue(), 'Milk')
+  assert.equal(
+    await dialog.getByLabel('Category').locator('option:checked').innerText(),
+    'Dairy & eggs',
+  )
+  assert.equal(await dialog.getByLabel('On hand').inputValue(), '2')
+  assert.ok(await dialog.getByLabel('Stock unit').isDisabled())
+  await name.fill('Draft')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.getByRole('link', { name: 'Edit Milk', exact: true }).click()
+  assert.equal(await name.inputValue(), 'Milk')
+})
+
+test(
+  'a Member can correct invalid input, add stock and edit the count with settings',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory?add=1', app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const count = dialog.getByLabel('On hand')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    await name.fill('Rice')
+    await dialog.getByLabel('Category').selectOption({ label: 'Pantry' })
+    await count.fill('1.125')
+    await save.click()
+    await dialog.getByText(/whole number/).waitFor()
+    assert.equal(await count.inputValue(), '1.125')
+    assert.equal(await name.inputValue(), 'Rice')
+    await dialog.getByLabel('Stock unit').selectOption('kg')
+    await count.fill('1.125')
+    await dialog.getByLabel('Set minimum and target').check()
+    await dialog.getByLabel('Minimum', { exact: true }).fill('1')
+    await dialog.getByLabel('Target', { exact: true }).fill('1')
+    await save.click()
+    await dialog.getByText(/greater than the minimum/).waitFor()
+    await dialog.getByLabel('Target', { exact: true }).fill('3')
+    await save.click()
+    await page.getByText('1.125 kg', { exact: true }).waitFor()
+    await page.getByRole('link', { name: 'Edit Rice' }).click()
+    assert.equal(await dialog.getByLabel('Target', { exact: true }).inputValue(), '3')
+    await name.fill('Brown rice')
+    await count.fill('0.875')
+    await save.click()
+    await page.getByText('Brown rice', { exact: true }).waitFor()
+    await page.getByText('0.875 kg', { exact: true }).waitFor({ timeout: 3000 })
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+  },
+)
+
+test(
+  'a concurrent restock keeps the draft for review and leaves settings unchanged',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+    await page.goto(new URL('/inventory?edit=' + id, app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const count = dialog.getByLabel('On hand')
+    await name.fill('Oat milk')
+    await count.fill('5')
+    await restock(owner, houseId, id, '1', 'each')
+    await dialog.getByRole('button', { name: 'Save product' }).click()
+    await dialog.getByText(/Nothing was saved/).waitFor()
+    assert.equal(await name.inputValue(), 'Oat milk')
+    assert.equal(await count.inputValue(), '5')
+    await dialog.getByRole('button', { name: 'Review product' }).click()
+    await page.waitForLoadState('networkidle')
+    assert.equal(await name.inputValue(), 'Milk')
+    assert.equal(await count.inputValue(), '3')
+  },
+)
+
+test(
+  'a saved product is visible even if its new name no longer matches the search',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    await page.getByRole('searchbox').fill('milk')
+    await page.getByRole('link', { name: 'Edit Milk' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Product name').fill('Cream')
+    await dialog.getByRole('button', { name: 'Save product' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByRole('link', { name: 'Edit Cream' }).waitFor({ timeout: 2000 })
+  },
+)
+
+test('retrying a lost edit response confirms the same correction', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Milk', 'Dairy & eggs')
+  await page.goto(new URL('/inventory?edit=' + id, app).href, { waitUntil: 'networkidle' })
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('On hand').fill('3')
+  await page.route(
+    '**/inventory?edit=*',
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 1 },
+  )
+  await dialog.getByRole('button', { name: 'Save product' }).click()
+  await dialog.getByRole('button', { name: 'Retry save' }).click()
+  await page.getByText('3 each', { exact: true }).waitFor()
+  await dialog.waitFor({ state: 'hidden' })
+})
+
+test('direct edit links keep inventory present and exclude another household’s product', async () => {
+  const owner = await person('Inventory Owner')
+  const outsider = await person('Other Owner')
+  const id = await add(owner, await household(owner), 'Private groceries', 'Other')
+  await household(outsider)
+  const path = '/inventory?edit=' + id
+  const html = await owner.page(path)
+  assert.ok(html.includes('Kitchen inventory'))
+  assert.match(html, /<dialog[^>]*aria-labelledby="product-heading"/)
+  const denied = await outsider.page(path)
+  assert.ok(denied.includes('This product is unavailable.'))
+  assert.ok(!denied.includes('Private groceries'))
+  assert.ok(!denied.includes('<dialog'))
+})
+
+test(
+  'a rename prompts review of an open correction without claiming the count changed',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '2' })
+    await page.goto(new URL('/inventory?stock=' + id, app).href, { waitUntil: 'networkidle' })
+    await page.getByLabel('Movement', { exact: true }).selectOption('correction')
+    await page.getByLabel('Counted amount').fill('4')
+    const { category_id } = await checked(
+      owner.supabase.from('products').select('category_id').eq('id', id).single(),
+    )
+    await checked(
+      owner.supabase.rpc('save_product', {
+        p_household_id: houseId,
+        p_product_id: id,
+        p_category_id: category_id,
+        p_name: 'Whole milk',
+        p_expected_unit: 'each',
+        p_unit: 'each',
+        p_replenish: false,
+      }),
+    )
+    await page.getByRole('button', { name: 'Save stock movement' }).click()
+    await page.getByRole('button', { name: 'Review current stock' }).waitFor()
+    assert.match(
+      await page.getByRole('alert').filter({ hasText: '2 each' }).innerText(),
+      /product changed.*2 each/i,
+    )
+  },
+)
+
+test(
+  'household revalidation preserves the opener and an archived product draft',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const edit = page.getByRole('link', { name: 'Edit Milk' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    async function refocus() {
+      const checkedAccess = page.waitForResponse('**/household-access')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await checkedAccess
+      await page.waitForLoadState('networkidle')
+    }
+    await edit.press('Enter')
+    await name.fill('Draft')
+    await refocus()
+    assert.equal(await name.inputValue(), 'Draft')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await edit.evaluate((element) => element === document.activeElement))
+    await edit.click()
+    await name.fill('New draft')
+    await checked(
+      owner.supabase.rpc('change_product_archive', {
+        p_household_id: houseId,
+        p_product_id: id,
+        p_operation: 'archive',
+        p_expected_version: '0',
+        p_expected_unit: 'each',
+        p_request_id: randomUUID(),
+      }),
+    )
+    await refocus()
+    await dialog.getByText(/unavailable/).waitFor({ timeout: 2500 })
+    assert.equal(await name.inputValue(), 'New draft')
+    assert.ok(await dialog.getByRole('button', { name: 'Save product' }).isDisabled())
+  },
+)
+
+test('the inventory illustration and category open the product editor', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  await add(owner, houseId, 'Milk', 'Dairy & eggs')
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  const item = page.getByRole('listitem')
+  const dialog = page.getByRole('dialog', { name: 'Edit product' })
+  for (const target of [item.locator('img'), item.getByText('Dairy & eggs')]) {
+    await target.scrollIntoViewIfNeeded()
+    const { x, y, width, height } = await target.boundingBox()
+    await page.mouse.click(x + width / 2, y + height / 2)
+    await dialog.waitFor({ timeout: 2500 })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Grid view' }).click()
+  }
+})
+
+test(
+  'one tap updates inventory status and shopping counts in list and grid',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs', {
+      p_unit: 'mL',
+      p_opening_quantity: '12.5',
+    })
+    await page.goto(new URL('/inventory', app).href, {
+      waitUntil: 'networkidle',
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const consume = button('Consume Milk')
+    await consume.click()
+    await button('Out of stock (1)').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    assert.ok(await consume.isDisabled())
+    await button('Grid view').click()
+    await button('Restock Milk').click()
+    await page.getByText('50 mL', { exact: true }).waitFor()
+    await button('In stock (1)').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+  },
+)
+
+test(
+  'one tap retry after a lost response preserves every rapid restock exactly once',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const restock = page.getByRole('button', { name: 'Restock Eggs' })
+    await page.route(
+      '**/inventory',
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await restock.click({ clickCount: 3 })
+    await page.getByRole('button', { name: 'Retry change' }).click()
+    await page.getByText('3 each', { exact: true }).waitFor()
+    await page.getByText('Eggs · 2 → 3 each').waitFor()
+    await page.reload()
+    await page.getByText('3 each', { exact: true }).waitFor()
+  },
+)
+
+test('one tap rejection stays visible when the next queued tap succeeds', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_opening_quantity: '1' })
+  await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+  await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+  await checked(
+    owner.supabase.rpc('record_stock_movement', {
+      p_household_id: houseId,
+      p_product_id: id,
+      p_expected_unit: 'each',
+      p_movement_type: 'consume',
+      p_amount: '1',
+      p_request_id: randomUUID(),
+    }),
+  )
+  await page.evaluate(() => {
+    document.querySelector('[aria-label="Consume Milk"]').click()
+    document.querySelector('[aria-label="Restock Eggs"]').click()
+  })
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Eggs' })
+    .getByText('1 each', { exact: true })
+    .waitFor()
+  const alert = page.getByRole('alert').filter({ hasText: 'Milk' })
+  await alert.waitFor({ timeout: 3000 })
+  assert.match(await alert.innerText(), /Already out of stock/)
+  assert.match(await alert.innerText(), /Eggs stock updated/)
+})
+
+test(
+  'Bought opens from the product or button and preserves a filtered list after a partial purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Milk', 'Dairy & eggs', {
+      p_unit: 'L',
+      p_replenish: true,
+      p_minimum: '1',
+      p_target: '3',
+    })
+    await page.goto(new URL('/shopping-list', app).href, { waitUntil: 'networkidle' })
+    const search = page.getByRole('searchbox')
+    await search.fill('mil')
+    const dialog = page.getByRole('dialog', { name: 'Restock Milk' })
+    const amount = dialog.getByLabel('Amount bought (L)')
+    await page.getByRole('link', { name: 'Milk', exact: true }).click({ timeout: 3000 })
+    await page.waitForURL('**/shopping-list?restock=' + id)
+    assert.equal(await amount.inputValue(), '3')
+    await amount.fill('2')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    const bought = page.getByRole('button', { name: 'Bought Milk' })
+    await bought.click()
+    assert.equal(await amount.inputValue(), '3')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await bought.click()
+    await amount.fill('0.0001')
+    const confirm = dialog.getByRole('button', { name: 'Confirm purchase' })
+    await confirm.click()
+    await dialog.getByRole('alert').filter({ hasText: 'three decimal places' }).waitFor()
+    await amount.fill('1')
+    await confirm.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(await search.inputValue(), 'mil')
+    await page.getByText('1 L left · Suggested purchase: 2 L').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    await bought.click()
+    assert.equal(await amount.inputValue(), '2')
+    await amount.fill('4')
+    await confirm.click()
+    await page.getByText('All stocked up').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    await page.getByRole('link', { name: 'View inventory' }).click()
+    await page.getByText('5 L', { exact: true }).waitFor()
+  },
+)
+
+test(
+  'Bought requires an explicit whole amount without a target and retries only the original purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    const direct = new URL('/shopping-list?restock=' + id, app).href
+    await page.goto(direct, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog', { name: 'Restock Eggs' })
+    const amount = dialog.getByLabel('Amount bought (each)')
+    const confirm = dialog.getByRole('button', { name: 'Confirm purchase' })
+    assert.equal(await amount.inputValue(), '')
+    await confirm.click()
+    assert.ok(await amount.evaluate((input) => input.validity.valueMissing))
+    for (const invalid of ['0', '1.5']) {
+      await amount.fill(invalid)
+      await confirm.click()
+      await dialog.getByRole('alert').filter({ hasText: 'positive whole number' }).waitFor()
+    }
+    await amount.fill('3')
+    await page.route(
+      direct,
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await Promise.all([route.fetch(), restock(owner, houseId, id, '2', 'each')])
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await confirm.click({ clickCount: 2 })
+    await dialog.getByRole('button', { name: 'Retry save' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByText('All stocked up').waitFor()
+    const entries = await checked(
+      owner.supabase
+        .from('stock_history')
+        .select('old_quantity,new_quantity,movement_type,user_id')
+        .eq('product_id', id)
+        .order('id'),
+    )
+    assert.deepEqual(
+      entries.map((row) => row.movement_type),
+      ['restock', 'restock'],
+    )
+    assert.equal(entries[0].old_quantity, 0)
+    assert.equal(entries[1].old_quantity, entries[0].new_quantity)
+    assert.equal(entries[1].new_quantity, 5)
+    const other = entries.find((row) => row.user_id === owner.id)
+    assert.equal(other.new_quantity - other.old_quantity, 2)
+    await page.goto(direct)
+    await dialog.waitFor()
+    assert.equal(await amount.inputValue(), '')
+  },
+)
+
+test(
+  'Activity shows household changes newest first and pages past newer purchases',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const link = page
+      .getByRole('navigation', { name: 'Household' })
+      .getByRole('link', { name: 'Activity' })
+    await link.click({ timeout: 3000 })
+    await page.getByText('No activity yet').waitFor()
+    await page.getByText('Recent changes in Shopping tests').waitFor()
+    assert.equal(await link.getAttribute('aria-current'), 'page')
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    for (let i = 0; i < 25; i++) await restock(owner, houseId, id, '1', 'each')
+    await page.reload({ waitUntil: 'networkidle' })
+    const rows = page.getByRole('listitem')
+    assert.equal(await rows.count(), 25)
+    const first = await rows.first().innerText()
+    assert.match(first, /Restocked Eggs/)
+    assert.match(first, /24 → 25 each/)
+    assert.match(first, /Filter Tester/)
+    assert.match(first, /This session/)
+    assert.ok(await rows.first().locator('time').getAttribute('datetime'))
+    assert.match(await rows.last().innerText(), /0 → 1 each/)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await restock(owner, houseId, id, '1', 'each')
+    await page.getByRole('link', { name: 'Older changes' }).click()
+    await rows.getByText('Added Eggs').waitFor()
+    assert.equal(await rows.count(), 1)
+    await page.getByRole('link', { name: 'Latest changes' }).click()
+    await rows.first().getByText('25 → 26 each').waitFor()
+    await checked(
+      owner.supabase.from('products').update({ min_quantity: 3, target_quantity: 12 }).eq('id', id),
+    )
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.match(await rows.first().innerText(), /Target Unset → 12 each/)
+    await rows.first().getByRole('link', { name: 'Edited Eggs' }).click()
+    await page.getByRole('heading', { name: 'Stock history' }).waitFor()
+    await link.click()
+    await page.getByRole('link', { name: 'View inventory' }).click()
+    await page.getByRole('heading', { name: 'Kitchen inventory' }).waitFor()
+  },
+)
+
+test(
+  'Undo survives a lost response and dismissal retires the newest purchase',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs', { p_opening_quantity: '1' })
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const undo = button('Undo')
+    await button('Consume Eggs').click()
+    await undo.waitFor({ timeout: 3000 })
+    await page.getByText('Eggs · 1 → 0 each').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).waitFor()
+    await page.route(
+      '**/inventory',
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await undo.click()
+    await button('Retry Undo').click()
+    await page.getByText('Undid change to Eggs.').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    assert.equal(await undo.count(), 0)
+    await button('Consume Eggs').click()
+    await page.getByRole('link', { name: 'Shopping list (1)' }).click()
+    await button('Bought Eggs').click()
+    await page.getByLabel('Amount bought (each)').fill('6')
+    await button('Confirm purchase').click()
+    await page.getByText('All stocked up').waitFor()
+    await page.getByText('Eggs · 0 → 6 each').waitFor()
+    await undo.click()
+    await button('Bought Eggs').waitFor()
+    await button('Dismiss').click()
+    await button('Dismiss').waitFor({ state: 'hidden' })
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.equal(await button('Dismiss').count(), 0)
+    const events = await checked(
+      owner.supabase.from('stock_history').select('movement_type').eq('product_id', id).order('id'),
+    )
+    assert.deepEqual(
+      events.map((event) => event.movement_type),
+      ['opening', 'consume', 'undo', 'consume', 'restock', 'undo'],
+    )
+  },
+)
+
+test(
+  'Undo announces adds and edits, then refreshes a stale change without reverting the Owner’s rename',
+  chromeOnly,
+  async (t) => {
+    const { page, owner } = await pantryBrowser(t)
+    await page.goto(new URL('/inventory?add=1', app).href, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Product name')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    const undo = page.getByRole('button', { name: 'Undo', exact: true })
+    await name.fill('Milk')
+    await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+    await dialog.getByLabel('On hand').fill('2')
+    await save.click()
+    await page.getByText('Added Milk · 2 each').waitFor()
+    await page.getByRole('link', { name: 'Edit Milk' }).click()
+    await name.fill('Oat milk')
+    await dialog.getByLabel('On hand').fill('0')
+    await save.click()
+    await page.getByText('Updated Oat milk · 2 → 0 each').waitFor()
+    await undo.click()
+    await page.getByRole('link', { name: 'Edit Milk' }).waitFor()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+    await page.getByRole('button', { name: 'Consume Milk' }).click()
+    await page.getByText('Milk · 2 → 1 each').waitFor()
+    await checked(owner.supabase.from('products').update({ name: 'Skim milk' }).eq('name', 'Milk'))
+    await undo.click()
+    await page.getByText(/changed again/).waitFor()
+    await page.getByRole('button', { name: 'Consume Skim milk' }).waitFor()
+    await page.getByText('1 each', { exact: true }).waitFor()
+    assert.equal(await undo.count(), 0)
+    await page.getByRole('button', { name: 'Restock Skim milk' }).click()
+    await undo.waitFor()
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await undo.waitFor({ state: 'hidden' })
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.equal(await undo.count(), 0)
+  },
+)
+
+test(
+  'Undo distinguishes untouched edits and settings changes from the previous action',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const edit = page.getByRole('link', { name: 'Edit Milk' })
+    const dialog = page.getByRole('dialog')
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    await page.getByRole('button', { name: 'Restock Milk' }).click()
+    await page.getByText('Milk · 0 → 1 each').waitFor()
+    await edit.click()
+    await save.click()
+    await page.getByText('No changes to Milk.').waitFor({ timeout: 2500 })
+    assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).count(), 0)
+    await edit.click()
+    await dialog.getByLabel('Set minimum and target').check()
+    await dialog.getByLabel('Minimum', { exact: true }).fill('1')
+    await dialog.getByLabel('Target', { exact: true }).fill('3')
+    await save.click()
+    await page.getByText('Milk · Minimum 1 each · Target 3 each').waitFor()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await page.getByRole('link', { name: 'Shopping list (0)' }).waitFor()
+  },
+)
+
+test(
+  'Undo unavailable after dismissal elsewhere does not hide a later success',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Milk', 'Dairy & eggs')
+    await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
+    const restock = page.getByRole('button', { name: 'Restock Milk' })
+    const undo = page.getByRole('button', { name: 'Undo', exact: true })
+    await restock.click()
+    await undo.waitFor()
+    const action = await checked(
+      member.supabase.rpc('latest_pantry_action', { p_household_id: houseId }).single(),
+    )
+    await checked(
+      member.supabase.rpc('dismiss_pantry_action', {
+        p_household_id: houseId,
+        p_token: action.token,
+      }),
+    )
+    await undo.click()
+    await page.getByText(/no longer available for your sign-in/).waitFor()
+    await restock.click()
+    await page.getByText('Milk · 1 → 2 each').waitFor()
+    await undo.waitFor()
+  },
+)
+
+test(
+  'household dialog shows a Member the roster and unavailable reminders',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app + '/inventory')
+    const trigger = page.getByRole('button', {
+      name: 'Household settings, Shopping tests',
+    })
+    await trigger.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Household' })
+    await dialog.getByText('Pantry Member (you) · Member').waitFor()
+    await dialog.getByText('Filter Tester · Owner').waitFor()
+    assert.equal(await dialog.getByRole('textbox').count(), 0)
+    await dialog.getByText(/owner needs to confirm the time zone/i).waitFor()
+    assert.ok(await dialog.getByRole('button', { name: 'Turn on email reminders' }).isDisabled())
+    assert.equal(await dialog.getByRole('link', { name: /dashboard/i }).getAttribute('href'), '/')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await trigger.evaluate((button) => button === document.activeElement))
+  },
+)
+
+async function changeMembership(actor, member, change) {
+  const { id } = await checked(
+    member.supabase.from('members').select('id').eq('user_id', member.id).single(),
+  )
+  const result = await checked(
+    actor.supabase.rpc('change_household_membership', {
+      p_membership_id: id,
+      p_change: change,
+    }),
+  )
+  assert.equal(result, 'changed')
+}
+
+test(
+  'household dialog discards drafts and only saves while still an Owner',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member } = await pantryBrowser(t)
+    await changeMembership(owner, member, 'promote')
+    await page.goto(app + '/activity')
+    const trigger = page.getByRole('button', { name: /Household settings/ })
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Household name')
+    const save = dialog.getByRole('button', { name: 'Save household name' })
+    await name.fill('Draft')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await trigger.click()
+    assert.equal(await name.inputValue(), 'Shopping tests')
+    await name.fill('   ')
+    await save.click()
+    await dialog.getByText(/between 1 and 100/).waitFor()
+    await name.fill('New pantry')
+    await save.click()
+    await trigger.getByText('New pantry').waitFor()
+    await changeMembership(member, member, 'step_down')
+    await name.fill('Blocked')
+    await save.click()
+    await dialog.getByText(/Unable to rename/).waitFor()
+    await page.reload()
+    await trigger.click()
+    await dialog.getByText('New pantry').waitFor()
+    assert.equal(await name.count(), 0)
+  },
+)
+
+test(
+  'household dialog links to owner setup and saves personal reminder consent',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member } = await pantryBrowser(t)
+    await changeMembership(owner, member, 'promote')
+    const open = () => page.getByRole('button', { name: /Household settings/ }).click()
+    await page.goto(app + '/shopping-list')
+    await open()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('link', { name: 'Set household time zone' }).click()
+    await page.getByLabel('Household time zone').fill('Europe/Rome')
+    await page.getByRole('button', { name: 'Confirm time zone' }).click()
+    await page.getByRole('button', { name: 'Save time zone' }).waitFor()
+    await page.goto(app + '/shopping-list')
+    await open()
+    await dialog.getByText(/6 p.m. in Europe\/Rome/).waitFor()
+    await dialog.getByRole('button', { name: 'Turn on email reminders' }).click()
+    await dialog.getByText('Reminders are on.').waitFor()
+    await page.reload()
+    await open()
+    await dialog.getByRole('button', { name: 'Turn off email reminders' }).click()
+    await dialog.getByText('Reminders are off.').waitFor()
+    await page.goto(app + '/')
+    await page.getByRole('button', { name: 'Turn on email reminders' }).click()
+    await page.getByText('Reminders are on.').waitFor()
+    await open()
+    await dialog.getByRole('button', { name: 'Turn off email reminders' }).click()
+    await dialog.getByText('Reminders are off.').waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByText('Reminders are off.').waitFor()
+    assert.equal(await page.getByText('Email reminders turned on.').count(), 0)
+  },
+)
+
+test('pantry controls fit narrow and wide screens with enlarged text', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Eggs' + 'x'.repeat(60), 'Dairy & eggs')
+  for (const path of [
+    '/inventory',
+    '/shopping-list',
+    '/activity',
+    '/inventory?add=1',
+    '/inventory?edit=' + id,
+    '/shopping-list?restock=' + id,
+  ]) {
+    await page.goto(app + path, { waitUntil: 'networkidle' })
+    const modal = path.includes('?')
+    if (modal) await page.getByRole('dialog').waitFor()
+    for (const view of modal || path === '/activity' ? [null] : ['List view', 'Grid view']) {
+      if (view) await page.getByRole('button', { name: view }).click()
+      for (const width of [320, 390, 768, 1366]) {
+        await page.setViewportSize({ width, height: 800 })
+        for (const size of ['100%', '200%']) {
+          const overflow = await page.evaluate((size) => {
+            document.documentElement.style.fontSize = size
+            return Array.from(document.querySelectorAll('html,main,li,button,a,dialog[open]'))
+              .filter((node) => node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+              .map((node) => node.tagName + ' ' + node.innerText.slice(0, 30))
+          }, size)
+          assert.deepEqual(overflow, [], [path, view, width, size].join(' '))
+        }
+      }
+    }
+  }
+})
+
+test('two pantry sessions recheck stock and access on reconnect', chromeOnly, async (t) => {
+  const { page, owner, member } = await pantryBrowser(t)
+  const second = await page.context().browser().newPage()
+  second.setDefaultTimeout(10000)
+  await signInBrowser(second, owner)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const link = (name) => page.getByRole('link', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  const offline = async (browserPage) => {
+    await browserPage.context().setOffline(true)
+    await browserPage.getByText(/offline. Reconnect/).waitFor()
+    assert.equal(await browserPage.getByRole('main').count(), 0)
+  }
+  await second.goto(app + '/shopping-list', { waitUntil: 'networkidle' })
+  await second.getByText('All stocked up').waitFor()
+  await offline(second)
+  await page.goto(app + '/inventory', { waitUntil: 'networkidle' })
+  await page.getByText('Your inventory is empty.').waitFor()
+  const opener = link('Add product')
+  await opener.press('Enter')
+  await dialog.getByLabel('Product name').fill('Eggs')
+  await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+  await dialog.getByLabel('On hand').fill('1')
+  await button('Save product').click()
+  const notice = page.locator('[aria-live="polite"]').getByText('Added Eggs · 1 each')
+  await notice.waitFor()
+  await button('Consume Eggs').click()
+  await link('Shopping list (1)').click()
+  await second.context().setOffline(false)
+  await second.getByRole('button', { name: 'Bought Eggs' }).waitFor()
+  const bought = button('Bought Eggs')
+  await bought.press('Enter')
+  await dialog.getByLabel('Amount bought (each)').fill('6')
+  await button('Confirm purchase').click()
+  await page.getByText('All stocked up').waitFor()
+  await second.getByRole('button', { name: 'Refresh household' }).click()
+  await second.getByText('All stocked up').waitFor()
+  await button('Undo').click()
+  await bought.waitFor()
+  await link('Activity').click()
+  await link('Undid stock change for Eggs').click()
+  await page.getByRole('heading', { name: 'Stock history' }).waitFor()
+  await button('Archive product').click()
+  await link('View archived product Eggs').click()
+  await page.getByText(/Stock when archived: 0 each/).waitFor()
+  await link('Shopping list (0)').click()
+  await page.getByText('All stocked up').waitFor()
+
+  await offline(page)
+  await changeMembership(owner, member, 'remove')
+  await page.context().setOffline(false)
+  await page.getByRole('heading', { name: 'Create a household' }).waitFor()
+  await offline(second)
+  assert.ifError((await owner.supabase.auth.signOut({ scope: 'local' })).error)
+  await second.context().setOffline(false)
+  await second.waitForURL(/\/login/)
+})
+
+test(
+  'keyboard users can review a pantry draft and wait for confirmation',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app + '/inventory', { waitUntil: 'networkidle' })
+    const opener = page.getByRole('link', { name: 'Add product' })
+    await opener.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Add product' })
+    const name = dialog.getByLabel('Product name')
+    await name.waitFor()
+    assert.ok(
+      await name.evaluate(
+        (input) =>
+          input.matches(':focus-visible') && getComputedStyle(input).outlineStyle !== 'none',
+      ),
+    )
+    // Native dialogs allow Tab to reach browser chrome, but never background controls.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      assert.ok(
+        await dialog.evaluate((el) => !document.hasFocus() || el.contains(document.activeElement)),
+        await page.evaluate(() => document.activeElement.tagName),
+      )
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await opener.evaluate((el) => el === document.activeElement))
+    await opener.press('Enter')
+    await name.fill('Milk')
+    await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    const { promise, resolve } = Promise.withResolvers()
+    await page.route('**/inventory?add=1', async (route) => {
+      if (route.request().method() === 'POST') await promise
+      await route.continue()
+    })
+    try {
+      await save.press('Enter')
+      const pending = dialog.getByRole('button', { name: 'Saving…' })
+      await pending.waitFor()
+      assert.ok(await pending.isDisabled())
+      await page.keyboard.press('Escape')
+      assert.ok(await dialog.isVisible())
+    } finally {
+      resolve()
+    }
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByText(/Added Milk/).waitFor()
+  },
+)
+
+test('expired sign-in cookies keep a private dialog hidden on reconnect', chromeOnly, async (t) => {
+  const { page } = await pantryBrowser(t)
+  await page.goto(app + '/inventory?add=1', { waitUntil: 'networkidle' })
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Product name').fill('Apples')
+  const context = page.context()
+  await context.setOffline(true)
+  await page.getByText(/offline. Reconnect/).waitFor()
+  assert.equal(await dialog.count(), 0)
+  const cookies = (await context.cookies(app)).filter(({ name }) => name.startsWith('sb-'))
+  assert.ok(cookies.length > 0)
+  await context.addCookies(cookies.map((cookie) => ({ ...cookie, expires: 1 })))
+  await context.setOffline(false)
+  await page.waitForURL(/\/login/)
+  assert.equal(await dialog.count(), 0)
 })

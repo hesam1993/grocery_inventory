@@ -8,6 +8,15 @@ import { changeMembership } from '../actions'
 
 type Member = Database['public']['Functions']['list_household_members']['Returns'][number]
 
+export function MemberLabel({ name, role, is_self }: Pick<Member, 'name' | 'role' | 'is_self'>) {
+  return (
+    <p>
+      <span className="font-medium">{name}</span>{is_self && ' (you)'}
+      {' · '}<span>{role === 'owner' ? 'Owner' : 'Member'}</span>
+    </p>
+  )
+}
+
 export function HouseholdMembers({ members, canManage }: { members: Member[]; canManage: boolean }) {
   const [state, formAction, pending] = useActionState(changeMembership, {})
   const canStepDown = members.some((member) => !member.is_self && member.role === 'owner')
@@ -19,10 +28,7 @@ export function HouseholdMembers({ members, canManage }: { members: Member[]; ca
       <ul className="space-y-3">
         {members.map(({ membership_id, name, role, is_self }) => (
           <li key={membership_id} className="space-y-1">
-            <p>
-              <span className="font-medium">{name}</span>{is_self && ' (you)'}
-              {' · '}<span>{role === 'owner' ? 'Owner' : 'Member'}</span>
-            </p>
+            <MemberLabel name={name} role={role} is_self={is_self} />
             {is_self && (role !== 'owner' || canStepDown) && (
               <form action={formAction} className="flex flex-wrap gap-3">
                 <input type="hidden" name="membershipId" value={membership_id} />
