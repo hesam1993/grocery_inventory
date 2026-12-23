@@ -142,26 +142,26 @@ async function Dashboard() {
           householdId={household.id}
           membershipId={membership.id}
           isOwner={isOwner}
-          invitations={isOwner && <OwnerInvitations />}
-          reminders={<ReminderSettings membershipId={membership.id} isOwner={isOwner} />}
-          householdName={
-            isOwner ? (
+          panels={{
+            invitations: isOwner && <OwnerInvitations />,
+            reminders: <ReminderSettings membershipId={membership.id} isOwner={isOwner} />,
+            householdName: isOwner ? (
               <RenameHouseholdForm id={household.id} name={household.name} />
             ) : (
               <>
                 <strong>{household.name}</strong>
                 <p>Only an owner can rename this household.</p>
               </>
-            )
-          }
-          account={
-            <>
-              <p>
-                Signed in as <strong>{claims.email}</strong>
-              </p>
-              <LogoutButton />
-            </>
-          }
+            ),
+            account: (
+              <>
+                <p>
+                  Signed in as <strong>{claims.email}</strong>
+                </p>
+                <LogoutButton />
+              </>
+            ),
+          }}
         />
       </div>
     </PantryPage>

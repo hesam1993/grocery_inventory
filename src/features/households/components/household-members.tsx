@@ -85,7 +85,7 @@ export function HouseholdMembers({
                 </button>
                 <button
                   type="button"
-                  data-section={`remove-${membership_id}`}
+                  data-section={membership_id}
                   onClick={() => onRemove({ membership_id, name })}
                   className="underline text-red-800"
                   disabled={pending}

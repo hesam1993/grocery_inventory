@@ -20,6 +20,7 @@ const sections = {
 type Section = keyof typeof sections
 type Screen = Section | 'menu'
 
+export type ManagementPanels = Record<Exclude<Section, 'members'> | 'invitations', ReactNode>
 type Removal = Pick<Member, 'membership_id' | 'name'>
 
 export function HouseholdManagement({
@@ -31,13 +32,29 @@ export function HouseholdManagement({
   members: Member[] | null
   canManage: boolean
   summary: ReactNode
-  panels: Record<Exclude<Section, 'members'> | 'invitations', ReactNode>
+  panels: ManagementPanels
 }) {
   const [screens, setScreens] = useState<Screen[]>([])
   const [removal, setRemoval] = useState<Removal | null>(null)
   const screen = screens.at(-1)
+  const [failure, remove, pending] = useActionState(
+    async (_: { member: Removal; message?: string } | null, form: FormData) => {
+      if (!removal) return null
+      const result = await changeMembership({}, form)
+      if (result.error) return { member: removal, message: result.message }
+      setRemoval((current) => (current === removal ? null : current))
+      return null
+    },
+    null,
+  )
+  const removable =
+    canManage &&
+    members?.some(
+      (member) => member.membership_id === removal?.membership_id && member.role === 'member',
+    )
+  const unavailable = <p role="alert">Unable to load household members. Refresh to try again.</p>
   const menu = useRef<HTMLDivElement>(null)
-  const returning = useRef<string | null>(null)
+  const returning = useRef<Screen | number | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -55,6 +72,7 @@ export function HouseholdManagement({
       ) {
         trigger.current?.focus()
       }
+      setRemoval(null)
       setScreens([target])
     }
     openLink()
@@ -68,16 +86,21 @@ export function HouseholdManagement({
     const panel = menu.current
     if (!panel) return
     const target =
-      returning.current && panel.querySelector<HTMLElement>(`[data-section="${returning.current}"]`)
+      returning.current &&
+      panel.querySelector<HTMLElement>(`[data-section="${returning.current}"]:enabled`)
     returning.current = null
-    const focus = target || panel.querySelector<HTMLElement>('input:not([type="hidden"]),button')
+    const focus =
+      target ||
+      panel.querySelector<HTMLElement>(
+        ':is(input:not([type="hidden"]),button):not([hidden] *):enabled',
+      )
     focus?.focus()
     if (!target) panel.closest('dialog')?.scrollTo(0, 0)
   }, [screen, removal])
 
   function back() {
     if (removal) {
-      returning.current = `remove-${removal.membership_id}`
+      returning.current = removal.membership_id
       setRemoval(null)
     } else if (screen) {
       returning.current = screen
@@ -104,23 +127,18 @@ export function HouseholdManagement({
         )
       })
     if (screen !== 'members') return panels[screen]
+    if (!removal) return null
+    if (!removable)
+      return <p role="alert">Access has changed. Go back to Members to review household roles.</p>
     return (
-      <>
-        <div hidden={!!removal}>
-          {members ? (
-            <HouseholdMembers members={members} canManage={canManage} onRemove={setRemoval} />
-          ) : (
-            <p role="alert">Unable to load household members. Refresh to try again.</p>
-          )}
-          {panels.invitations}
-        </div>
-        {removal && (
-          <ConfirmRemoval
-            member={removal}
-            done={() => setRemoval((current) => (current === removal ? null : current))}
-          />
-        )}
-      </>
+      <form action={remove} className="space-y-4">
+        <p>{removal.name} will lose access to this household and its inventory.</p>
+        <input type="hidden" name="membershipId" value={removal.membership_id} />
+        <button type="submit" name="change" value="remove" disabled={pending}>
+          {pending ? 'Removing…' : 'Confirm removal'}
+        </button>
+        {failure?.member === removal && <p role="alert">{failure.message}</p>}
+      </form>
     )
   }
 
@@ -151,46 +169,37 @@ export function HouseholdManagement({
           <ChevronRight className="ml-auto" size={18} aria-hidden />
         </button>
       ) : (
-        <p role="alert">Unable to load household members. Refresh to try again.</p>
+        unavailable
       )}
-      {screen && (
-        <PantryDialog
-          title={removal ? `Remove ${removal.name}?` : title}
-          headingId="manage-heading"
-          dismiss={() => {
-            setRemoval(null)
-            setScreens([])
-          }}
-        >
-          <div className={styles.panel} ref={menu}>
-            {(removal || screens.length > 1) && (
-              <button className={styles.back} onClick={back}>
-                <ArrowLeft size={18} aria-hidden />
-                Back to {removal ? 'Members' : 'Manage household'}
-              </button>
+      <PantryDialog
+        open={!!screen}
+        fallbackFocus={trigger}
+        title={removal ? `Remove ${removal.name}?` : title}
+        headingId="manage-heading"
+        dismiss={() => {
+          setRemoval(null)
+          setScreens([])
+        }}
+      >
+        <div className={styles.panel} ref={menu}>
+          {(removal || screens.length > 1) && (
+            <button className={styles.back} onClick={back}>
+              <ArrowLeft size={18} aria-hidden />
+              Back to {removal ? 'Members' : 'Manage household'}
+            </button>
+          )}
+          {content()}
+          {/* Keep invitation links and pending member actions across Back and Close. */}
+          <div key="members" hidden={screen !== 'members' || !!removal}>
+            {members ? (
+              <HouseholdMembers members={members} canManage={canManage} onRemove={setRemoval} />
+            ) : (
+              unavailable
             )}
-            {content()}
+            {panels.invitations}
           </div>
-        </PantryDialog>
-      )}
+        </div>
+      </PantryDialog>
     </>
-  )
-}
-
-function ConfirmRemoval({ member, done }: { member: Removal; done: () => void }) {
-  const [error, action, pending] = useActionState(async (_: string, form: FormData) => {
-    const result = await changeMembership({}, form)
-    if (!result.error) done()
-    return result.message ?? ''
-  }, '')
-  return (
-    <form action={action} className="space-y-4">
-      <p>{member.name} will lose access to this household and its inventory.</p>
-      <input type="hidden" name="membershipId" value={member.membership_id} />
-      <button type="submit" name="change" value="remove" disabled={pending}>
-        {pending ? 'Removing…' : 'Confirm removal'}
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </form>
   )
 }

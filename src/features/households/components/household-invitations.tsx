@@ -33,7 +33,7 @@ export function HouseholdInvitations({ invitations }: { invitations: Invitation[
             Invitation link
           </a>
           {' · '}{newInvitation.id.slice(0, 8)}
-          {' · Copy this one-use link before leaving Members.'}
+          {' · Copy this one-use link before leaving this page.'}
         </p>
       )}
       {notice && <p role="status">{notice}</p>}

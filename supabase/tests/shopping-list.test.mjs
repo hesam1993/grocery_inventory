@@ -1455,6 +1455,11 @@ test('dashboard overview reflows long names without clipping controls', chromeOn
   }
 })
 
+function managementDialog(page) {
+  const dialog = page.getByRole('dialog')
+  return { dialog, button: (name) => dialog.getByRole('button', { name, exact: true }) }
+}
+
 test(
   'dashboard Manage returns to each menu item and closes to the original trigger',
   chromeOnly,
@@ -1464,8 +1469,7 @@ test(
     const manage = page.getByRole('button', { name: 'Manage', exact: true })
     assert.equal(await manage.count(), 1)
     await manage.press('Enter')
-    const dialog = page.getByRole('dialog')
-    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const { dialog, button } = managementDialog(page)
     const back = button('Back to Manage household')
     assert.equal(await back.count(), 0)
     for (const section of ['Members', 'Reminders', 'Household name', 'Account']) {
@@ -1477,7 +1481,7 @@ test(
           (el) =>
             el.contains(document.activeElement) &&
             el.scrollWidth <= el.clientWidth + 1 &&
-            [...el.querySelectorAll('button')].every(
+            [...el.querySelectorAll('button:not([hidden] *)')].every(
               (button) => button.offsetHeight >= 44 && button.offsetWidth >= 44,
             ),
         ),
@@ -1519,8 +1523,7 @@ test(
     const { page } = await pantryBrowser(t, true)
     await page.goto(app, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: 'Manage', exact: true }).click()
-    const dialog = page.getByRole('dialog')
-    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const { dialog, button } = managementDialog(page)
     await button('Members').click()
     await dialog.getByText(/Promote another member/).waitFor()
     assert.equal(await button('Leave household').count(), 0)
@@ -1547,16 +1550,24 @@ test(
   async (t) => {
     const { page } = await pantryBrowser(t, true)
     await page.goto(app, { waitUntil: 'networkidle' })
-    const dialog = page.getByRole('dialog')
-    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const { dialog, button } = managementDialog(page)
     const header = page.getByRole('button', { name: /Household settings,/ })
     await header.click()
     await dialog.getByRole('link', { name: 'Set household time zone' }).click()
+    await dialog.getByLabel('Household time zone').waitFor()
+    await button('Close').click()
+    assert.ok(await header.evaluate((el) => document.activeElement === el))
+    await page.getByRole('link', { name: 'Confirm household time zone' }).click()
     await dialog.getByLabel('Household time zone').fill('Europe/Rome')
     await button('Confirm time zone').click()
     await button('Save time zone').waitFor()
     await button('Close').click()
     await page.getByText('6 p.m. · Europe/Rome').waitFor()
+    assert.ok(
+      await page
+        .getByRole('button', { name: 'Manage', exact: true })
+        .evaluate((el) => document.activeElement === el),
+    )
     await page.getByRole('button', { name: 'Manage', exact: true }).click()
     await button('Household name').click()
     const name = dialog.getByLabel('Household name', { exact: true })
@@ -1582,8 +1593,7 @@ test(
     const { page, owner } = await pantryBrowser(t, true)
     await page.goto(app, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: 'Manage', exact: true }).click()
-    const dialog = page.getByRole('dialog')
-    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const { dialog, button } = managementDialog(page)
     await button('Members').click()
     await button('Promote to owner').click()
     await button('Step down').waitFor()
@@ -1600,3 +1610,37 @@ test(
     assert.equal(await button('Create invitation').count(), 0)
   },
 )
+
+test('dashboard keeps pending invitations and blocks stale removal', chromeOnly, async (t) => {
+  const { page, owner, member } = await pantryBrowser(t, true)
+  await page.goto(app, { waitUntil: 'networkidle' })
+  const { dialog, button } = managementDialog(page)
+  const summary = page.getByRole('button', { name: '2 members' })
+  await summary.click()
+  const { promise, resolve } = Promise.withResolvers()
+  await page.route(
+    app + '/',
+    async (route) => {
+      await promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await button('Create invitation').click()
+  await button('Creating invitation…').waitFor()
+  await button('Close').click()
+  await summary.click()
+  try {
+    assert.equal(await button('Create invitation').count(), 0)
+  } finally {
+    resolve()
+  }
+  await dialog.getByRole('link', { name: 'Invitation link' }).waitFor()
+  await button('Remove').click()
+  await changeMembership(owner, member, 'promote')
+  await button('Confirm removal').click()
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(await button('Confirm removal').count(), 0)
+  await button('Back to Members').click()
+  await button('Step down').waitFor()
+})

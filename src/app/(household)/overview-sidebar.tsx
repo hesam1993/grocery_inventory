@@ -1,6 +1,4 @@
 import { ArrowRight, Bell, Clock3 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { HouseholdManagement } from './household-management'
 import Link from 'next/link'
 
 import { loadMembers } from '@/src/features/households/components/member-list'
@@ -9,21 +7,19 @@ import { activityTitle, dateTime } from '@/src/features/products/activity'
 import { ReminderConsentForm } from '@/src/features/reminders/reminder-forms'
 import { loadSettings } from '@/src/features/reminders/reminder-settings'
 import { createClient } from '@/src/lib/supabase/server'
+import { HouseholdManagement, type ManagementPanels } from './household-management'
 import styles from './dashboard.module.css'
 
 export async function OverviewSidebar({
   householdId,
   membershipId,
   isOwner,
-  ...panels
+  panels,
 }: {
   householdId: number
   membershipId: number
   isOwner: boolean
-  invitations: ReactNode
-  householdName: ReactNode
-  reminders: ReactNode
-  account: ReactNode
+  panels: ManagementPanels
 }) {
   const supabase = await createClient()
   const [members, settings, activity] = await Promise.all([
