@@ -1,18 +1,24 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
 import type { ReactNode } from 'react'
+
+import styles from './pantry.module.css'
+
+export const HouseholdVisible = createContext(true)
 
 type RefreshState =
   | { status: 'idle' | 'paused' | 'offline' | 'checking' | 'failed' }
   | { status: 'refreshing'; previous: string; scope: string }
 
 export function HouseholdView({
+  loginPath,
   children,
   scope,
   version,
 }: {
+  loginPath: string
   children: ReactNode
   scope: string | null
   version: string
@@ -67,7 +73,7 @@ export function HouseholdView({
 
       if (request.current !== controller) return
       if (response.status === 401) {
-        window.location.replace('/login')
+        window.location.replace(loginPath)
         return
       }
       if (!response.ok) throw new Error('Household verification failed')
@@ -97,7 +103,7 @@ export function HouseholdView({
       window.clearTimeout(timeout)
       if (request.current === controller) request.current = null
     }
-  }, [hide, router])
+  }, [hide, loginPath, router])
 
   useLayoutEffect(() => {
     const visibilityChanged = () => {
@@ -147,13 +153,7 @@ export function HouseholdView({
 
   return (
     <>
-      {visible ? (
-        <div className="mx-auto w-full max-w-lg px-6 pt-3">
-          <button type="button" className="text-sm underline" onClick={refresh}>
-            Refresh household
-          </button>
-        </div>
-      ) : (
+      {!visible && (
         <section className="mx-auto w-full max-w-lg space-y-3 p-6">
           <p role="status">
             {checking
@@ -170,7 +170,12 @@ export function HouseholdView({
         </section>
       )}
       <div key={retained.scope} ref={content} hidden={!visible}>
-        {retained.children}
+        <HouseholdVisible value={visible}>{retained.children}</HouseholdVisible>
+        <div className={styles.refresh}>
+          <button type="button" className="min-h-11 cursor-pointer text-sm underline" onClick={refresh}>
+            Refresh household
+          </button>
+        </div>
       </div>
     </>
   )

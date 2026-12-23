@@ -1,26 +1,34 @@
+import { Archive, Plus } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
+import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
+import { parseQuantity, stockUnits } from '@/src/features/products/stock-units'
+import { ProductList } from '@/src/features/products/product-list'
+import type { StockStatus } from '@/src/features/products/product-summary'
 import { StockPanel } from '@/src/features/products/stock-panel'
 
+import styles from '@/src/features/products/product-list.module.css'
+
 const productSettings =
-  'id, name, category_id, unit, unit_locked, min_quantity::text, target_quantity::text'
+  'id, name, category_id, unit, unit_locked, quantity::text, stock_version::text, min_quantity::text, target_quantity::text'
 const productId = z.coerce.number().int().positive()
 
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
-    <Suspense fallback={<p className="p-6">Loading inventory…</p>}>
+    <Suspense
+      fallback={
+        <p role="status" className="p-6">
+          Loading inventory…
+        </p>
+      }
+    >
       <VerifiedHousehold>
-        <main className="mx-auto max-w-lg space-y-4 p-6">
-          <Link href="/" className="underline">
-            Household dashboard
-          </Link>
-          <Inventory searchParams={searchParams} />
-        </main>
+        <Inventory searchParams={searchParams} />
       </VerifiedHousehold>
     </Suspense>
   )
@@ -32,8 +40,39 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
     return <p role="alert">Unable to load your inventory. Reload the page to try again.</p>
   }
 
-  const { supabase, householdId, actorId } = membership
   const params = await searchParams
+  if (params.stock !== undefined) {
+    return (
+      <PantryPage section="inventory">
+        <ProductDetails params={params} membership={membership} />
+      </PantryPage>
+    )
+  }
+  const editing = params.add === '1' || params.edit !== undefined
+  return (
+    <>
+      <InventoryList
+        savedId={
+          typeof params.saved === 'string' ? productId.safeParse(params.saved).data : undefined
+        }
+        archived={!editing && params.archived === '1'}
+        membership={membership}
+      />
+      {editing && <ProductDetails params={params} membership={membership} />}
+    </>
+  )
+}
+
+type Membership = NonNullable<Awaited<ReturnType<typeof requireMembership>>>
+
+async function ProductDetails({
+  params,
+  membership,
+}: {
+  params: Awaited<PageProps<'/inventory'>['searchParams']>
+  membership: Membership
+}) {
+  const { supabase, householdId, actorId } = membership
 
   if (params.stock !== undefined) {
     const id = typeof params.stock === 'string' ? productId.safeParse(params.stock) : null
@@ -58,59 +97,62 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
     )
   }
 
-  if (params.add === '1' || params.edit !== undefined) {
-    let product: ProductSettings | undefined
+  let product: ProductSettings | null | undefined
 
-    if (params.edit !== undefined) {
-      const id = typeof params.edit === 'string' ? productId.safeParse(params.edit) : null
-      const { data, error } = id?.success
-        ? await supabase
-            .from('products')
-            .select(productSettings)
-            .eq('house_id', householdId)
-            .eq('id', id.data)
-            .is('archived_at', null)
-            .maybeSingle()
-        : { data: null, error: null }
+  if (params.edit !== undefined) {
+    const id = typeof params.edit === 'string' ? productId.safeParse(params.edit) : null
+    const { data, error } = id?.success
+      ? await supabase
+          .from('products')
+          .select(productSettings)
+          .eq('house_id', householdId)
+          .eq('id', id.data)
+          .is('archived_at', null)
+          .maybeSingle()
+      : { data: null, error: null }
 
-      if (error || !data) {
-        return (
-          <>
-            <p role="alert">This product is unavailable.</p>
-            <Link href="/inventory" className="underline">
-              Back to inventory
-            </Link>
-          </>
-        )
-      }
-
-      product = data
-    }
-
-    const { data: categories, error: categoryError } = await supabase
-      .from('categories')
-      .select('id, name')
-      .order('name')
-
-    if (categoryError) {
-      return <p role="alert">Unable to load categories. Reload the page to try again.</p>
-    }
-
-    return (
-      <>
-        <h1 className="text-2xl font-semibold">{product ? 'Edit product' : 'Add product'}</h1>
-        <ProductForm
-          key={product?.id ?? 'new'}
-          householdId={householdId}
-          actorId={actorId}
-          categories={categories}
-          product={product}
-        />
-      </>
-    )
+    product = error ? null : data
   }
 
-  const archived = params.archived === '1'
+  const { data: categories, error: categoryError } = await supabase
+    .from('categories')
+    .select('id, name')
+    .order('name')
+
+  return (
+    <ProductForm
+      key={params.edit === undefined ? 'add' : `edit-${params.edit}`}
+      householdId={householdId}
+      actorId={actorId}
+      categories={categoryError ? null : categories}
+      product={product}
+    />
+  )
+}
+
+function stockStatus(product: {
+  quantity: string
+  min_quantity: string | null
+  unit: string
+}): StockStatus {
+  const unit = stockUnits.find((unit) => unit === product.unit)
+  if (!unit) throw new Error('Unsupported stock unit')
+  const quantity = parseQuantity(product.quantity, unit)!
+  if (quantity.thousandths === BigInt(0)) return 'empty'
+  const minimum = parseQuantity(product.min_quantity, unit)
+  return minimum && quantity.thousandths <= minimum.thousandths ? 'low' : 'available'
+}
+
+async function InventoryList({
+  savedId,
+  archived,
+  membership,
+}: {
+  savedId?: number
+  archived: boolean
+  membership: Membership
+}) {
+  const { supabase, householdId } = membership
   const products = []
   const pageSize = 1000
   let afterId: number | undefined
@@ -118,7 +160,7 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
   for (;;) {
     const batch = supabase
       .from('products')
-      .select('id, name, unit, quantity::text, categories(name)')
+      .select('id, name, unit, quantity::text, min_quantity::text, categories(name)')
       .eq('house_id', householdId)
       .order('id')
       .limit(pageSize)
@@ -131,7 +173,11 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
       : visibility.gt('id', afterId))
 
     if (error) {
-      return <p role="alert">Unable to load products. Reload the page to try again.</p>
+      return (
+        <PantryPage section="inventory">
+          <p role="alert">Unable to load products. Reload the page to try again.</p>
+        </PantryPage>
+      )
     }
 
     const lastProduct = data.at(-1)
@@ -140,67 +186,52 @@ async function Inventory({ searchParams }: Pick<PageProps<'/inventory'>, 'search
       break
     }
 
-    products.push(...data)
+    products.push(
+      ...data.map((product) => ({ ...product, status: archived ? null : stockStatus(product) })),
+    )
     afterId = lastProduct.id
   }
 
   products.sort((left, right) => left.name.localeCompare(right.name) || left.id - right.id)
 
+  const restock = archived
+    ? undefined
+    : products.filter((product) => product.status !== 'available').length
   return (
-    <>
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">{archived ? 'Archived products' : 'Inventory'}</h1>
+    <PantryPage section="inventory" shoppingCount={restock}>
+      <PantryHero
+        title={archived ? 'Archived products' : 'Kitchen inventory'}
+        count={products.length}
+        summary={
+          restock === undefined
+            ? undefined
+            : `${restock} ${restock === 1 ? 'needs' : 'need'} restocking`
+        }
+      >
         {!archived && (
-          <Link href="/inventory?add=1" className="rounded-md bg-emerald-700 px-4 py-2 text-white">
-            Add product
+          <Link href="/inventory?add=1" replace scroll={false} aria-haspopup="dialog">
+            <Plus size={21} aria-hidden /> Add product
           </Link>
         )}
-      </div>
-      <Link
-        href={archived ? '/inventory' : '/inventory?archived=1'}
-        className="inline-block underline"
-      >
+      </PantryHero>
+      <Link href={archived ? '/inventory' : '/inventory?archived=1'} className={styles.archive}>
+        <Archive size={17} aria-hidden />
         {archived ? 'Active inventory' : 'Archived products'}
       </Link>
-      {products.length === 0 ? (
-        <p>{archived ? 'No archived products.' : 'Your inventory is empty.'}</p>
-      ) : (
-        <ul className="divide-y border-y">
-          {products.map((product) => (
-            <li key={product.id} className="flex items-center justify-between gap-4 py-3">
-              <div>
-                <p className="font-medium">{product.name}</p>
-                <p className="text-sm">{product.categories?.name}</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <p>
-                  {product.quantity} {product.unit}
-                </p>
-                <Link
-                  href={`/inventory?stock=${product.id}`}
-                  aria-label={
-                    archived
-                      ? `View archived product ${product.name}`
-                      : `Manage stock for ${product.name}`
-                  }
-                  className="underline"
-                >
-                  {archived ? 'View' : 'Stock'}
-                </Link>
-                {!archived && (
-                  <Link
-                    href={`/inventory?edit=${product.id}`}
-                    aria-label={`Edit ${product.name}`}
-                    className="underline"
-                  >
-                    Edit
-                  </Link>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+      <ProductList
+        stockContext={{ householdId, actorId: membership.actorId }}
+        savedId={savedId}
+        key={archived ? 'archive' : 'inventory'}
+        section={archived ? 'archive' : 'inventory'}
+        products={products.map(({ id, name, unit, quantity, categories, status }) => ({
+          id,
+          name,
+          unit,
+          quantity,
+          category: categories?.name ?? 'Other',
+          status,
+        }))}
+      />
+    </PantryPage>
   )
 }

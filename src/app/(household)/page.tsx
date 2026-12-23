@@ -1,3 +1,4 @@
+import { ArrowRight, ChevronRight, ShoppingCart } from 'lucide-react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
@@ -6,20 +7,28 @@ import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
-import { HouseholdMembers } from '@/src/features/households/components/household-members'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
+import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
+import { ProductSummary } from '@/src/features/products/product-summary'
+import { shoppingItems } from '@/src/features/products/shopping-items'
 import { createClient } from '@/src/lib/supabase/server'
-import type { Database } from '@/src/types/database.types'
+
+import { OverviewSidebar } from './overview-sidebar'
+import styles from './dashboard.module.css'
 
 export default function HomePage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading your dashboard…</p>}>
+    <Suspense
+      fallback={
+        <p role="status" className="p-6">
+          Loading your dashboard…
+        </p>
+      }
+    >
       <VerifiedHousehold>
-        <main className="mx-auto max-w-lg space-y-4 p-6">
-          <Dashboard />
-        </main>
+        <Dashboard />
       </VerifiedHousehold>
     </Suspense>
   )
@@ -38,82 +47,125 @@ async function Dashboard() {
   const household = membership?.households
   const isOwner = membership?.role === 'owner'
 
-  return (
-    <>
-      <h1 className="text-2xl font-semibold">
-        {household ? household.name : 'Create a household'}
-      </h1>
-      <p>Welcome, {claims.email}</p>
-      {!household && (
-        <>
-          <CreateHouseholdForm />
-          <section aria-labelledby="join-household">
-            <h2 id="join-household" className="font-semibold">
-              Join a household
-            </h2>
-            <p className="text-sm">Open the invitation link shared by a household owner.</p>
-          </section>
-        </>
-      )}
-      {household && membership && (
-        <>
-          <nav className="flex flex-wrap gap-4" aria-label="Household">
-            <Link href="/inventory" className="underline">Inventory</Link>
-            <ShoppingListLink householdId={household.id} />
-          </nav>
-          <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
-          <MemberList householdId={household.id} canManage={isOwner} />
-        </>
-      )}
-      {household && isOwner && (
-        <>
-          <RenameHouseholdForm id={household.id} name={household.name} />
-          <OwnerInvitations />
-        </>
-      )}
-      <LogoutButton />
-    </>
-  )
-}
-
-async function ShoppingListLink({ householdId }: { householdId: number }) {
-  const supabase = await createClient()
-  const { count, error } = await supabase
-    .from('shopping_list')
-    .select('id', { count: 'exact', head: true })
-    .eq('house_id', householdId)
-
-  return (
-    <Link href="/shopping-list" className="underline">
-      {error || count === null ? 'Shopping list' : `Shopping list (${count})`}
-    </Link>
-  )
-}
-
-async function MemberList({ householdId, canManage }: { householdId: number; canManage: boolean }) {
-  const supabase = await createClient()
-  const members: Database['public']['Functions']['list_household_members']['Returns'] = []
-  const pageSize = 1000
-
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
-      .rpc('list_household_members', { p_household_id: householdId })
-      .order('name')
-      .order('membership_id')
-      .range(offset, offset + pageSize - 1)
-
-    if (error) {
-      return <p role="alert">Unable to load household members. Reload the page to try again.</p>
-    }
-
-    members.push(...data)
-
-    if (data.length < pageSize) {
-      break
-    }
+  if (!household || !membership) {
+    return (
+      <PantryPage section="dashboard">
+        <h1 className="text-2xl font-semibold">Create a household</h1>
+        <p>Welcome, {claims.email}</p>
+        <CreateHouseholdForm />
+        <section aria-labelledby="join-household">
+          <h2 id="join-household" className="font-semibold">
+            Join a household
+          </h2>
+          <p className="text-sm">Open the invitation link shared by a household owner.</p>
+        </section>
+        <LogoutButton />
+      </PantryPage>
+    )
   }
 
-  return <HouseholdMembers members={members} canManage={canManage} />
+  const [inventory, shopping] = await Promise.all([
+    access.supabase
+      .from('products')
+      .select('id', { head: true, count: 'exact' })
+      .eq('house_id', household.id)
+      .is('archived_at', null),
+    access.supabase
+      .from('shopping_list')
+      .select('id,name,quantity,unit', { count: 'exact' })
+      .eq('house_id', household.id)
+      // The view returns trimmed nonnegative text, so "0" sorts before every positive value.
+      .order('quantity')
+      .order('name')
+      .order('id')
+      .limit(5),
+  ])
+  const preview = shopping.data && shoppingItems(shopping.data)
+  const total = shopping.count
+  const summary =
+    total === null
+      ? 'Shopping count unavailable'
+      : total === 0
+        ? 'All stocked up'
+        : total === 1
+          ? '1 needs restocking'
+          : `${total} need restocking`
+
+  return (
+    <PantryPage section="dashboard" shoppingCount={total}>
+      <PantryHero title={household.name} count={inventory.count ?? undefined} summary={summary}>
+        <Link href="/inventory">
+          View inventory <ArrowRight size={18} aria-hidden />
+        </Link>
+      </PantryHero>
+      {inventory.error && (
+        <p role="alert">Unable to load the inventory count. Refresh to try again.</p>
+      )}
+      <div className={styles.overview}>
+        <section className={styles.card} aria-labelledby="restock-title">
+          <div className={styles.title}>
+            <h2 id="restock-title">
+              <ShoppingCart aria-hidden />
+              Needs restocking
+            </h2>
+            {total !== null && <span className={styles.total}>{total}</span>}
+          </div>
+          {!preview || total === null ? (
+            <p role="alert">Unable to load the shopping list. Refresh to try again.</p>
+          ) : total === 0 ? (
+            <p className="py-8 text-center">
+              {inventory.count === 0 ? 'Your inventory is empty.' : 'All stocked up'}
+            </p>
+          ) : (
+            <ul>
+              {preview.map((product) => (
+                <li key={product.id}>
+                  <Link
+                    className={styles.product}
+                    href={`/shopping-list?restock=${product.id}`}
+                    aria-haspopup="dialog"
+                  >
+                    <ProductSummary name={product.name} status={product.status}>
+                      {product.quantity} {product.unit} on hand
+                    </ProductSummary>
+                    <ChevronRight size={18} aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link className={styles.more} href="/shopping-list">
+            View shopping list <ArrowRight size={17} aria-hidden />
+          </Link>
+        </section>
+        <OverviewSidebar
+          householdId={household.id}
+          membershipId={membership.id}
+          isOwner={isOwner}
+          panels={{
+            invitations: isOwner && <OwnerInvitations />,
+            reminders: <ReminderSettings membershipId={membership.id} isOwner={isOwner} />,
+            householdName: isOwner ? (
+              <RenameHouseholdForm id={household.id} name={household.name} />
+            ) : (
+              <>
+                <strong>{household.name}</strong>
+                <p>Only an owner can rename this household.</p>
+              </>
+            ),
+            account: (
+              <>
+                <p>
+                  Signed in as <strong>{claims.email}</strong>
+                </p>
+                <LogoutButton />
+              </>
+            ),
+          }}
+        />
+      </div>
+    </PantryPage>
+  )
 }
 
 async function OwnerInvitations() {
