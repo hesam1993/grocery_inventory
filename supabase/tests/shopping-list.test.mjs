@@ -333,6 +333,11 @@ async function pantryBrowser(t) {
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
   page.setDefaultTimeout(10000)
+  await signInBrowser(page, member)
+  return { page, owner, member, houseId }
+}
+
+async function signInBrowser(page, member) {
   await page.context().addCookies(
     member
       .cookie()
@@ -346,7 +351,6 @@ async function pantryBrowser(t) {
         }
       }),
   )
-  return { page, owner, member, houseId }
 }
 
 test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
@@ -1192,5 +1196,158 @@ test(
     await dialog.waitFor({ state: 'hidden' })
     await page.getByText('Reminders are off.').waitFor()
     assert.equal(await page.getByText('Email reminders turned on.').count(), 0)
+  },
+)
+
+test('pantry controls fit narrow and wide screens with enlarged text', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const id = await add(owner, houseId, 'Eggs' + 'x'.repeat(60), 'Dairy & eggs')
+  for (const path of [
+    '/inventory',
+    '/shopping-list',
+    '/activity',
+    '/inventory?add=1',
+    '/inventory?edit=' + id,
+    '/shopping-list?restock=' + id,
+  ]) {
+    await page.goto(app + path, { waitUntil: 'networkidle' })
+    const modal = path.includes('?')
+    if (modal) await page.getByRole('dialog').waitFor()
+    for (const view of modal || path === '/activity' ? [null] : ['List view', 'Grid view']) {
+      if (view) await page.getByRole('button', { name: view }).click()
+      for (const width of [320, 390, 768, 1366]) {
+        await page.setViewportSize({ width, height: 800 })
+        for (const size of ['100%', '200%']) {
+          const overflow = await page.evaluate((size) => {
+            document.documentElement.style.fontSize = size
+            return Array.from(document.querySelectorAll('html,main,li,button,a,dialog[open]'))
+              .filter((node) => node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+              .map((node) => node.tagName + ' ' + node.innerText.slice(0, 30))
+          }, size)
+          assert.deepEqual(overflow, [], [path, view, width, size].join(' '))
+        }
+      }
+    }
+  }
+})
+
+test('two pantry sessions recheck stock and access on reconnect', chromeOnly, async (t) => {
+  const { page, owner, member } = await pantryBrowser(t)
+  const second = await page.context().browser().newPage()
+  second.setDefaultTimeout(10000)
+  await signInBrowser(second, owner)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const link = (name) => page.getByRole('link', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  const offline = async (browserPage) => {
+    await browserPage.context().setOffline(true)
+    await browserPage.getByText(/offline. Reconnect/).waitFor()
+    assert.equal(await browserPage.getByRole('main').count(), 0)
+  }
+  await second.goto(app + '/shopping-list', { waitUntil: 'networkidle' })
+  await second.getByText('All stocked up').waitFor()
+  await offline(second)
+  await page.goto(app + '/inventory', { waitUntil: 'networkidle' })
+  await page.getByText('Your inventory is empty.').waitFor()
+  const opener = link('Add product')
+  await opener.press('Enter')
+  await dialog.getByLabel('Product name').fill('Eggs')
+  await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+  await dialog.getByLabel('On hand').fill('1')
+  await button('Save product').click()
+  const notice = page.locator('[aria-live="polite"]').getByText('Added Eggs · 1 each')
+  await notice.waitFor()
+  await button('Consume Eggs').click()
+  await link('Shopping list (1)').click()
+  await second.context().setOffline(false)
+  await second.getByRole('button', { name: 'Bought Eggs' }).waitFor()
+  const bought = button('Bought Eggs')
+  await bought.press('Enter')
+  await dialog.getByLabel('Amount bought (each)').fill('6')
+  await button('Confirm purchase').click()
+  await page.getByText('All stocked up').waitFor()
+  await second.getByRole('button', { name: 'Refresh household' }).click()
+  await second.getByText('All stocked up').waitFor()
+  await button('Undo').click()
+  await bought.waitFor()
+  await link('Activity').click()
+  await link('Undid stock change for Eggs').click()
+  await page.getByRole('heading', { name: 'Stock history' }).waitFor()
+  await button('Archive product').click()
+  await link('View archived product Eggs').click()
+  await page.getByText(/Stock when archived: 0 each/).waitFor()
+  await link('Shopping list (0)').click()
+  await page.getByText('All stocked up').waitFor()
+
+  await offline(page)
+  const { id } = await checked(
+    member.supabase.from('members').select('id').eq('user_id', member.id).single(),
+  )
+  assert.equal(
+    await checked(
+      owner.supabase.rpc('change_household_membership', {
+        p_membership_id: id,
+        p_change: 'remove',
+      }),
+    ),
+    'changed',
+  )
+  await page.context().setOffline(false)
+  await page.getByRole('heading', { name: 'Create a household' }).waitFor()
+  await offline(second)
+  assert.ifError((await owner.supabase.auth.signOut({ scope: 'local' })).error)
+  await second.context().setOffline(false)
+  await second.waitForURL(/\/login/)
+})
+
+test(
+  'keyboard users can review a pantry draft and wait for confirmation',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app + '/inventory', { waitUntil: 'networkidle' })
+    const opener = page.getByRole('link', { name: 'Add product' })
+    await opener.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Add product' })
+    const name = dialog.getByLabel('Product name')
+    await name.waitFor()
+    assert.ok(
+      await name.evaluate(
+        (input) =>
+          input.matches(':focus-visible') && getComputedStyle(input).outlineStyle !== 'none',
+      ),
+    )
+    // Native dialogs allow Tab to reach browser chrome, but never background controls.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      assert.ok(
+        await dialog.evaluate((el) => !document.hasFocus() || el.contains(document.activeElement)),
+        await page.evaluate(() => document.activeElement.tagName),
+      )
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await opener.evaluate((el) => el === document.activeElement))
+    await opener.press('Enter')
+    await name.fill('Milk')
+    await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+    const save = dialog.getByRole('button', { name: 'Save product' })
+    const { promise, resolve } = Promise.withResolvers()
+    await page.route('**/inventory?add=1', async (route) => {
+      if (route.request().method() === 'POST') await promise
+      await route.continue()
+    })
+    try {
+      await save.press('Enter')
+      const pending = dialog.getByRole('button', { name: 'Saving…' })
+      await pending.waitFor()
+      assert.ok(await pending.isDisabled())
+      await page.keyboard.press('Escape')
+      assert.ok(await dialog.isVisible())
+    } finally {
+      resolve()
+    }
+    await dialog.waitFor({ state: 'hidden' })
+    await page.getByText(/Added Milk/).waitFor()
   },
 )

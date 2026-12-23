@@ -1,4 +1,5 @@
 .dialog {
+  overflow-wrap: anywhere;
   margin: auto;
   width: min(410px, 94vw);
   max-height: 92dvh;
@@ -36,6 +37,7 @@
   background: #124b31;
   font-weight: 600;
   flex: 1;
+  min-width: min(100%, 10rem);
 }
 .dialog [role='alert'] {
   color: #a1321b;
