@@ -1115,19 +1115,17 @@ test(
   },
 )
 
-async function promoteMember(owner, member) {
+async function changeMembership(actor, member, change) {
   const { id } = await checked(
     member.supabase.from('members').select('id').eq('user_id', member.id).single(),
   )
-  const change = (actor, action) =>
-    checked(
-      actor.supabase.rpc('change_household_membership', {
-        p_membership_id: id,
-        p_change: action,
-      }),
-    )
-  assert.equal(await change(owner, 'promote'), 'changed')
-  return () => change(member, 'step_down')
+  const result = await checked(
+    actor.supabase.rpc('change_household_membership', {
+      p_membership_id: id,
+      p_change: change,
+    }),
+  )
+  assert.equal(result, 'changed')
 }
 
 test(
@@ -1135,7 +1133,7 @@ test(
   chromeOnly,
   async (t) => {
     const { page, owner, member } = await pantryBrowser(t)
-    const stepDown = await promoteMember(owner, member)
+    await changeMembership(owner, member, 'promote')
     await page.goto(app + '/activity')
     const trigger = page.getByRole('button', { name: /Household settings/ })
     await trigger.click()
@@ -1152,7 +1150,7 @@ test(
     await name.fill('New pantry')
     await save.click()
     await trigger.getByText('New pantry').waitFor()
-    assert.equal(await stepDown(), 'changed')
+    await changeMembership(member, member, 'step_down')
     await name.fill('Blocked')
     await save.click()
     await dialog.getByText(/Unable to rename/).waitFor()
@@ -1168,7 +1166,7 @@ test(
   chromeOnly,
   async (t) => {
     const { page, owner, member } = await pantryBrowser(t)
-    await promoteMember(owner, member)
+    await changeMembership(owner, member, 'promote')
     const open = () => page.getByRole('button', { name: /Household settings/ }).click()
     await page.goto(app + '/shopping-list')
     await open()
@@ -1280,18 +1278,7 @@ test('two pantry sessions recheck stock and access on reconnect', chromeOnly, as
   await page.getByText('All stocked up').waitFor()
 
   await offline(page)
-  const { id } = await checked(
-    member.supabase.from('members').select('id').eq('user_id', member.id).single(),
-  )
-  assert.equal(
-    await checked(
-      owner.supabase.rpc('change_household_membership', {
-        p_membership_id: id,
-        p_change: 'remove',
-      }),
-    ),
-    'changed',
-  )
+  await changeMembership(owner, member, 'remove')
   await page.context().setOffline(false)
   await page.getByRole('heading', { name: 'Create a household' }).waitFor()
   await offline(second)
@@ -1351,3 +1338,20 @@ test(
     await page.getByText(/Added Milk/).waitFor()
   },
 )
+
+test('expired sign-in cookies keep a private dialog hidden on reconnect', chromeOnly, async (t) => {
+  const { page } = await pantryBrowser(t)
+  await page.goto(app + '/inventory?add=1', { waitUntil: 'networkidle' })
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Product name').fill('Apples')
+  const context = page.context()
+  await context.setOffline(true)
+  await page.getByText(/offline. Reconnect/).waitFor()
+  assert.equal(await dialog.count(), 0)
+  const cookies = (await context.cookies(app)).filter(({ name }) => name.startsWith('sb-'))
+  assert.ok(cookies.length > 0)
+  await context.addCookies(cookies.map((cookie) => ({ ...cookie, expires: 1 })))
+  await context.setOffline(false)
+  await page.waitForURL(/\/login/)
+  assert.equal(await dialog.count(), 0)
+})
