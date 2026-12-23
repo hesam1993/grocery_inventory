@@ -6,6 +6,7 @@
 *.[rR][sS][tT]
 *.[aA][dD][oO][cC]
 !/README.md
+!/OPERATIONS.md
 docs/
 .scratch/
 .agents/
