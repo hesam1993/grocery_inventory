@@ -1357,7 +1357,7 @@ test('expired sign-in cookies keep a private dialog hidden on reconnect', chrome
 })
 
 test(
-  'dashboard overview prioritizes empty products and opens Restock without buying',
+  'dashboard overview prioritizes out-of-stock products and opens Restock without buying',
   chromeOnly,
   async (t) => {
     const { page, owner, houseId } = await pantryBrowser(t)

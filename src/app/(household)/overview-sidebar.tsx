@@ -19,12 +19,11 @@ export async function OverviewSidebar({
   isOwner: boolean
 }) {
   const supabase = await createClient()
-  const [members, reminders, activity] = await Promise.all([
+  const [members, settings, activity] = await Promise.all([
     loadMembers(householdId),
     loadSettings(membershipId),
     supabase.rpc('household_activity', { p_household_id: householdId, p_limit: 3 }),
   ])
-  const settings = reminders.data
   return (
     <div className="grid gap-5">
       <section className={styles.card} aria-labelledby="overview-household">
@@ -52,7 +51,7 @@ export async function OverviewSidebar({
         ) : (
           <p role="alert">Unable to load household members. Refresh to try again.</p>
         )}
-        {reminders.error || !settings ? (
+        {!settings ? (
           <p role="alert">Unable to load reminder settings.</p>
         ) : (
           <div className={styles.reminder}>
@@ -73,8 +72,8 @@ export async function OverviewSidebar({
             <ReminderConsentForm
               membershipId={membershipId}
               subscribed={settings.subscribed}
-              available={Boolean(settings.verified_email && settings.time_zone)}
-              asSwitch
+              available={settings.available}
+              switchDescriptionId="reminder-summary"
             />
           </div>
         )}

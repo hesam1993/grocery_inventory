@@ -13,9 +13,11 @@ import { PantryHero, PantryPage } from '@/src/features/households/components/pan
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { ProductSummary } from '@/src/features/products/product-summary'
+import { shoppingItems } from '@/src/features/products/shopping-items'
+import { createClient } from '@/src/lib/supabase/server'
+
 import { OverviewSidebar } from './overview-sidebar'
 import styles from './dashboard.module.css'
-import { createClient } from '@/src/lib/supabase/server'
 
 export default function HomePage() {
   return (
@@ -79,6 +81,7 @@ async function Dashboard() {
       .order('id')
       .limit(5),
   ])
+  const preview = shopping.data && shoppingItems(shopping.data)
   const total = shopping.count
   const summary =
     total === null
@@ -108,7 +111,7 @@ async function Dashboard() {
             </h2>
             {total !== null && <span className={styles.total}>{total}</span>}
           </div>
-          {shopping.error || total === null ? (
+          {!preview || total === null ? (
             <p role="alert">Unable to load the shopping list. Refresh to try again.</p>
           ) : total === 0 ? (
             <p className="py-8 text-center">
@@ -116,17 +119,14 @@ async function Dashboard() {
             </p>
           ) : (
             <ul>
-              {shopping.data.map((product) => (
+              {preview.map((product) => (
                 <li key={product.id}>
                   <Link
                     className={styles.product}
                     href={`/shopping-list?restock=${product.id}`}
                     aria-haspopup="dialog"
                   >
-                    <ProductSummary
-                      name={product.name}
-                      status={product.quantity === '0' ? 'empty' : 'low'}
-                    >
+                    <ProductSummary name={product.name} status={product.status}>
                       {product.quantity} {product.unit} on hand
                     </ProductSummary>
                     <ChevronRight size={18} aria-hidden />

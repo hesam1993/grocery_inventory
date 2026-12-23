@@ -14,12 +14,12 @@ export async function ReminderSettings({
   isOwner: boolean
   timeZoneControl?: 'inline' | 'link'
 }) {
-  const { data: settings, error } = await loadSettings(membershipId)
+  const settings = await loadSettings(membershipId)
 
   return (
     <section className="space-y-2">
       <h2 className="font-semibold">Low-stock email reminders</h2>
-      {error || !settings ? (
+      {!settings ? (
         <p role="alert">Unable to load reminder settings.</p>
       ) : (
         <>
@@ -59,7 +59,7 @@ export async function ReminderSettings({
           <ReminderConsentForm
             membershipId={membershipId}
             subscribed={settings.subscribed}
-            available={Boolean(settings.time_zone && settings.verified_email)}
+            available={settings.available}
           />
         </>
       )}
@@ -69,5 +69,9 @@ export async function ReminderSettings({
 
 export const loadSettings = cache(async (membershipId: number) => {
   const supabase = await createClient()
-  return supabase.rpc('reminder_settings', { p_membership_id: membershipId }).maybeSingle()
+  const { data, error } = await supabase
+    .rpc('reminder_settings', { p_membership_id: membershipId })
+    .maybeSingle()
+  if (error || !data) return null
+  return { ...data, available: Boolean(data.time_zone && data.verified_email) }
 })
