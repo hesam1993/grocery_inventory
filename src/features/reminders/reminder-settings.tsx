@@ -67,7 +67,7 @@ export async function ReminderSettings({
   )
 }
 
-const loadSettings = cache(async (membershipId: number) => {
+export const loadSettings = cache(async (membershipId: number) => {
   const supabase = await createClient()
   return supabase.rpc('reminder_settings', { p_membership_id: membershipId }).maybeSingle()
 })

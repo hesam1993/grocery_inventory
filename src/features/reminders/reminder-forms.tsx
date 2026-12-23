@@ -49,10 +49,12 @@ export function ReminderConsentForm({
   membershipId,
   subscribed,
   available,
+  asSwitch = false,
 }: {
   membershipId: number
   subscribed: boolean
   available: boolean
+  asSwitch?: boolean
 }) {
   const [message, action, pending] = useActionState(saveReminderConsent, '')
   return (
@@ -61,10 +63,14 @@ export function ReminderConsentForm({
       <input type="hidden" name="enabled" value={subscribed ? 'no' : 'yes'} />
       <button
         type="submit"
+        role={asSwitch ? 'switch' : undefined}
+        aria-checked={asSwitch ? subscribed : undefined}
+        aria-label={asSwitch ? 'Email reminders' : undefined}
+        aria-describedby={asSwitch ? 'reminder-summary' : undefined}
         className="underline disabled:opacity-50"
         disabled={pending || (!subscribed && !available)}
       >
-        {subscribed ? 'Turn off email reminders' : 'Turn on email reminders'}
+        {asSwitch ? <span aria-hidden /> : subscribed ? 'Turn off email reminders' : 'Turn on email reminders'}
       </button>
       {message && <p role="status">{message}</p>}
     </form>

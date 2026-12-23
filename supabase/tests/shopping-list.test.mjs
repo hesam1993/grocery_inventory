@@ -1355,3 +1355,102 @@ test('expired sign-in cookies keep a private dialog hidden on reconnect', chrome
   await page.waitForURL(/\/login/)
   assert.equal(await dialog.count(), 0)
 })
+
+test(
+  'dashboard overview prioritizes empty products and opens Restock without buying',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    for (const name of ['Apple', 'Bread', 'Cheddar', 'Dates', 'Eggs']) {
+      await add(owner, houseId, name, 'Other', {
+        p_opening_quantity: '1',
+        p_replenish: true,
+        p_minimum: '1',
+        p_target: '3',
+      })
+    }
+    const id = await add(owner, houseId, 'Whole milk', 'Dairy & eggs', { p_unit: 'L' })
+    await add(owner, houseId, 'Rice', 'Other', { p_opening_quantity: '4' })
+    await page.goto(app, { waitUntil: 'networkidle' })
+    const preview = page.getByRole('region', { name: 'Needs restocking' })
+    assert.equal(await preview.getByRole('listitem').count(), 5)
+    await page.getByText('7 products · 6 need restocking').waitFor()
+    await page.getByRole('link', { name: 'Shopping list (6)' }).waitFor()
+    const first = preview.getByRole('listitem').first()
+    assert.match(await first.innerText(), /Whole milk[\s\S]*0 L on hand[\s\S]*Out of stock/)
+    await first.getByRole('link').press('Enter')
+    await page.waitForURL('**/shopping-list?restock=' + id)
+    await page.getByRole('dialog', { name: 'Restock Whole milk' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Bought Whole milk' }).waitFor()
+  },
+)
+
+test(
+  'dashboard overview shows the household, personal reminders and three latest changes',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    const activity = page.getByRole('region', { name: 'Recent activity' })
+    assert.equal(await activity.count(), 1)
+    await activity.getByText('No activity yet').waitFor()
+    await page.getByText('Your inventory is empty.').waitFor()
+    const toggle = page.getByRole('switch', { name: 'Email reminders' })
+    assert.ok(await toggle.isDisabled())
+    const { id } = await checked(
+      owner.supabase.from('members').select('id').eq('user_id', owner.id).single(),
+    )
+    await checked(
+      owner.supabase.rpc('set_reminder_time_zone', {
+        p_membership_id: id,
+        p_time_zone: 'Europe/Rome',
+      }),
+    )
+    for (const product of ['Rice', 'Coffee', 'Eggs', 'Milk']) {
+      await add(product === 'Milk' ? member : owner, houseId, product, 'Other', {
+        p_opening_quantity: '2',
+      })
+    }
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.getByText('All stocked up', { exact: true }).waitFor()
+    await page.getByText('2 members').waitFor()
+    await page.getByText('6 p.m. · Europe/Rome').waitFor()
+    const events = activity.getByRole('listitem')
+    assert.equal(await events.count(), 3)
+    assert.match(await events.first().innerText(), /Pantry Member.*Milk/)
+    assert.equal(await activity.getByText(/Rice/).count(), 0)
+    await toggle.press('Space')
+    await page.getByRole('switch', { checked: true }).waitFor()
+    await page.reload({ waitUntil: 'networkidle' })
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+    await page.getByRole('link', { name: 'Manage', exact: true }).click()
+    await page.waitForURL('**/#manage')
+    await activity.getByRole('link', { name: 'View all' }).click()
+    await page.waitForURL('**/activity')
+  },
+)
+
+test('dashboard overview reflows long names without clipping controls', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const longName = 'Household' + 'x'.repeat(65)
+  await checked(owner.supabase.from('households').update({ name: longName }).eq('id', houseId))
+  await add(owner, houseId, 'Coffee' + 'x'.repeat(65), 'Other')
+  await page.goto(app, { waitUntil: 'networkidle' })
+  await page.getByRole('heading', { name: longName }).waitFor()
+  const stock = page.getByRole('region', { name: 'Needs restocking' })
+  const household = page.getByRole('region', { name: 'Household', exact: true })
+  for (const width of [320, 390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 850 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    const left = await stock.boundingBox()
+    const right = await household.boundingBox()
+    if (width < 768) assert.ok(right.y >= left.y + left.height)
+    else assert.ok(right.x >= left.x + left.width)
+    assert.ok(
+      await page
+        .locator('main a, main button')
+        .evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)),
+    )
+  }
+})
