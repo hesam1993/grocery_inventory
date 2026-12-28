@@ -65,6 +65,8 @@ CHECK_CHROME=1 bash scripts/check-release.sh
 
 The [release script](scripts/check-release.sh) applies migrations to a disposable Supabase project and removes it on exit. It replaces `.next`, so rebuild before using `npm start` with your usual database. Pass `--webpack` to the script to troubleshoot build issues.
 
+See [Profile product saves and stock adjustments](OPERATIONS.md#profile-product-saves-and-stock-adjustments) for the repeatable Chrome benchmark and timing baseline.
+
 ## Deployment
 
 [GitHub Actions](.github/workflows/ci.yml) runs checks on pushes and pull requests. Successful pushes to `develop` deploy the app to Vercel staging. See the [operations runbook](OPERATIONS.md) for database upgrades, hosted email, reminders, production rollout and recovery.

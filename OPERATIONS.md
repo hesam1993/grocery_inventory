@@ -191,3 +191,82 @@ invitation and recovery links, keys and household data out of the evidence.
   Record separate evidence from **two households** for signup, recovery, cross-device
   inventory, shopping and digests. Resolve blockers and obtain explicit owner approval
   before opening public signup and lifting pilot delivery restrictions.
+
+## Profile product saves and stock adjustments
+
+Run from the repo root with Docker and Chrome available, ports 3000 and 55320–55329 free and the dev server stopped. This replaces `.next`. The release script creates a disposable Supabase stack and removes it on exit. The profiler only accepts loopback endpoints. It never uses the linked project.
+
+```sh
+node --test scripts/profile/metrics.test.mjs
+PROFILE_SAVES=1 bash scripts/check-release.sh --webpack
+```
+
+This opt-in mode runs the benchmark instead of the integration suite. For a smoke test set `PROFILE_WARM=2` as well. Use the default 20 or more for comparisons. Each JSON line gives one flow. Every array contains the first observation, warm median and nearest-rank warm p95, in that order. Timings are milliseconds, fields ending in `Calls` count requests. Missing operations count as zero. Never retain a HAR, cookies, action payloads, query strings, screenshots or household data. The temporary server trace contains allowlisted operation labels and process-relative timing offsets only.
+
+### Measurement boundaries
+
+- Chrome starts at the first captured click. The first animation frame with a visible Saving or Updating message, or the result if it arrives first, approximates feedback. This measures a paint opportunity, not display hardware latency. The current stock message is shared across the page.
+- Confirmation requires the expected row name and final quantity, cleared pending state, closed dialog and an enabled Restock or Bought control. Three rapid clicks are one sample from first click through the final result. Each accepted tap must have a matching POST and write. Setup, opening forms, typing and waiting for the page to settle are outside the timing.
+- Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. Keep browser and server clocks separate.
+- The profiling-only Node preload times Next's middleware span (`proxy`, including the proxy claims check) and Supabase HTTP calls through response trailers. `beforeWrite` includes the proxy, action setup and session validation. `preflightSession` isolates the session RPC inside this window. Total session RPCs also include rendering. Mutation timings include transport and database work. `refresh` is the POST's remaining server render and streaming window after the mutation response, including data reads and framework overhead. It is an upper bound on render work. `backend` merges all Supabase calls across requests. Concurrent requests and nested stages must not be added together.
+- Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. No application instrumentation runs in a normal deployment.
+
+### Baseline for #59
+
+Measured 2026-12-28 on `bc05fd5` with Next.js 16.5.2 in production mode using Webpack, Node 26.13.0 and headless Chrome 159 on macOS arm64 at 1366 × 900. Chrome, Next and Docker Supabase ran on one machine over loopback with no throttling or simulated delays. Instrumentation and local disk overhead are included. Compare runs with the same build and fixture.
+
+The test starts with 10 Products. It adds 21, then runs the remaining flows with 31. Rename changes only the name. The stock form records a restock of one. The Inventory button applies one step per click. The Shopping list has **Bought** and no + button in this revision, so single and triple + there are unavailable. Bought measures confirming a purchase of one, with enough headroom to stay on the list throughout. Each row has one first submission and 20 warm submissions. The first is per flow in a shared process after authentication and page setup, not a cold deployment. The p95 is the 19th sorted warm observation.
+
+Staging routing was checked separately. An anonymous Inventory request to staging passed through `fra1` and `iad1` per [Vercel's region header](https://vercel.com/docs/headers/response-headers#x-vercel-id). The linked Supabase project reports `eu-west-1`. A US function calling Europe could amplify sequential work. Confirm the authenticated POST region before changing infrastructure. The linked database is marked production and no dedicated staging test account was available. No hosted writes were made. To compare staging, use an approved synthetic Household, the same sample sequence and Chrome frame checks, and correlate the POST and follow-up GET with hosting spans. Retain only operation labels, counts and durations. Never point the local admin fixture at a hosted database.
+
+**Click to UI, ms** (first / warm median / warm p95)
+
+| Flow | First feedback | Confirmed and usable |
+|---|---:|---:|
+| Add | 45.7 / 14.2 / 15.5 | 96.9 / 64.9 / 66.5 |
+| Rename | 12.2 / 13.9 / 14.8 | 63 / 63.9 / 65.6 |
+| Stock form | 14.2 / 14.8 / 15.6 | 64.5 / 64.7 / 70.3 |
+| Inventory + | 14.1 / 14.9 / 15.6 | 48.1 / 48.7 / 49.1 |
+| Inventory + ×3 | 14.3 / 15.1 / 15.5 | 80.8 / 81.9 / 82.3 |
+| Bought | 14.8 / 13.8 / 14.6 | 65.4 / 64.3 / 65 |
+
+**Warm median time, ms**. Proxy and session columns span all requests. The pre-write check is a subset of both total session time and time before the write.
+
+| Flow | Proxy | All sessions | Pre-write check | Before write | Write RPC | POST render + stream | GET server | POST/GET overlap |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Add | 2.1 | 11.9 | 5.2 | 9.7 | 4.8 | 27 | 32 | 22.9 |
+| Rename | 2 | 11.6 | 4.9 | 10.5 | 4.9 | 27.6 | 31 | 23.3 |
+| Stock form | 1.9 | 12.5 | 5.8 | 11.2 | 4.8 | 24.7 | 30.7 | 20.5 |
+| Inventory + | 0.8 | 8.2 | 5.3 | 9.6 | 4.4 | 19.3 | 0 | 0 |
+| Inventory + ×3 | 3.4 | 19.2 | 8.2 | 21.8 | 9.5 | 48.1 | 0 | 0 |
+| Bought | 2.1 | 12.9 | 5.9 | 11 | 4.5 | 28 | 31.5 | 24.1 |
+
+**Warm median request durations, ms**. Each column merges concurrent work within its own layer.
+
+| Flow | Browser POST | Browser GET | All browser fetches | Supabase HTTP | Extra POST time from overlap |
+|---|---:|---:|---:|---:|---:|
+| Add | 42.2 | 32.6 | 51.7 | 36.6 | 0 |
+| Rename | 44.2 | 31.7 | 51.8 | 36.8 | 0 |
+| Stock form | 41.3 | 31.3 | 52.3 | 38.4 | 0 |
+| Inventory + | 34.7 | 0 | 34.7 | 24.2 | 0 |
+| Inventory + ×3 | 59.9 | 0 | 59.9 | 49.4 | 36.9 |
+| Bought | 44 | 32.1 | 51.6 | 38.4 | 0 |
+
+**Warm median call counts**. Session and mutation counts are HTTP requests to Supabase RPCs. Members counts membership lookups. List counts Shopping list reads.
+
+| Flow | POST | GET | Proxy | Session | Write | Members | Products | Categories | List | Latest change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Add | 1 | 1 | 2 | 3 | 1 | 2 | 4 | 1 | 0 | 2 |
+| Rename | 1 | 1 | 2 | 3 | 1 | 2 | 5 | 1 | 0 | 2 |
+| Stock form | 1 | 1 | 2 | 3 | 1 | 2 | 3 | 0 | 1 | 2 |
+| Inventory + | 1 | 0 | 1 | 2 | 1 | 1 | 2 | 0 | 0 | 1 |
+| Inventory + ×3 | 3 | 0 | 3 | 6 | 3 | 3 | 6 | 0 | 0 | 3 |
+| Bought | 1 | 1 | 2 | 3 | 1 | 2 | 0 | 0 | 4 | 2 |
+
+### What to improve next
+
+- **#58 — Refresh and navigation.** Form saves spend 24.7–28 ms in the POST after the write. The follow-up GET overlaps that work by 20.5–24.1 ms. Removing a 32 ms request therefore need not save 32 ms. A typical add looks up membership twice and reads Products four times. Each Inventory list read also asks for the next page until it gets an empty batch. Edit adds one Product lookup. Bought reads the Shopping list four times. Aim for one list render and one membership lookup per form save, with warm median confirmation under 55 ms and p95 under 65 ms on the same fixture.
+- **#60 — Before the write.** The single tap's session RPC takes 5.3 ms of 9.6 ms before the write. The write takes 4.4 ms. A burst makes three pre-write checks and three more during rendering. The first target is a 25% reduction in median pre-write time with no p95 regression in confirmation. Keep authorization checks intact. Measure authenticated staging round trips and database execution separately before attributing cost to placement or locks.
+- **#61 — Per-Product feedback.** Three rapid taps take about 82 ms to confirm. Their three server responses overlap by 36.9 ms in aggregate (sum of POST durations less their union). The 48.1 ms render and stream window overlaps later writes. Despite a fast shared message, the row itself has no pending indicator. Target row-specific feedback by the next paint for each accepted tap, p95 within 33 ms at 60 Hz with the response held open. Keep final confirmed stock and history authoritative. Target a warm p95 under 75 ms for burst confirmation after the other improvements.
+
+Use these as local comparison targets. The sample size is small and the server already handled setup requests. The browser and app measurements cannot isolate database CPU or lock waits. Collect multiple runs before treating small differences as improvements.

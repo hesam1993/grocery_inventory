@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+node --test scripts/profile/metrics.test.mjs
+
 # Never reset or stop the developer's stack. Each run owns a new project.
 workdir=$(mktemp -d)
 project="release-$(basename "$workdir" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
@@ -44,7 +46,12 @@ docker exec -i "supabase_db_$project" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "insert into private.pilot_signup_emails values ('confirm-$project@example.com'), ('unconfirmed-$project@example.com')"
 export GOOGLE_AUTH_ORIGIN=''
 npm run build -- "$@"
-node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+if [[ ${PROFILE_SAVES:-} == 1 ]]; then
+  export PROFILE_FILE="$workdir/timings"
+  node --import ./scripts/profile/server.mjs node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+else
+  node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+fi
 server=$!
 wait_for_login() {
   for attempt in {1..60}; do
@@ -56,6 +63,10 @@ wait_for_login() {
   return 1
 }
 wait_for_login
+if [[ ${PROFILE_SAVES:-} == 1 ]]; then
+  node scripts/profile/saves.mjs
+  exit
+fi
 node --test supabase/tests/google.test.mjs
 kill "$server"
 wait "$server" || true
