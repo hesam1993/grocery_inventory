@@ -191,6 +191,7 @@
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
     "additional_redirect_urls": [
+      "http://127.0.0.1:3000/auth/google",
       "https://127.0.0.1:3000",
       "http://127.0.0.1:3000/invitations/*",
       "http://localhost:3000/invitations/*",
@@ -343,11 +344,13 @@
     // },
 
     // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
+    "hook": {
+      "before_user_created": {
+        "enabled": false,
+        "uri": "pg-functions://postgres/public/check_pilot_signup"
+      }
+    },
     // "hook": {
-    //   "before_user_created": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://postgres/auth/before-user-created-hook"
-    //   },
     //   // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
     //   "custom_access_token": {
     //     "enabled": true,
@@ -386,6 +389,11 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+      },
       "apple": {
         "enabled": false,
         "client_id": "",

@@ -24,6 +24,27 @@ sign in again.
 In staging, verify a resent confirmation, a password reset opened in a different browser,
 and receipt of the password-change notice.
 
+## Google sign-in
+
+1. Apply migrations through `20261228101000_pilot_signup.sql` before enabling the provider. Keep signup closed during setup. Google must be the only enabled OAuth provider. The database checks the session's OAuth method and a verified Google identity matching the account email. Review that check before adding other providers.
+2. Follow [Supabase's Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google). Configure consent and a separate Google Cloud **Web application** client per environment. Limit scopes to openid, email and profile. Add designated testers when using Google's testing mode. Register the app origin as an authorized JavaScript origin and the Supabase callback as Google's authorized redirect URI. In Supabase Auth set Site URL to the app origin and add the exact app callback to Redirect URLs.
+
+| Environment | Google redirects to Supabase | Supabase redirects to the app |
+|---|---|---|
+| Local | `http://127.0.0.1:54321/auth/v1/callback` | `http://127.0.0.1:3000/auth/google` |
+| Staging and production | `https://<project-ref>.supabase.co/auth/v1/callback` | `https://<app-host>/auth/google` |
+
+3. Use the actual callback shown by the matching Supabase project. Store the client ID and secret in its Google provider settings. For local credentials see [README](README.md#optional-google-sign-in). Keep secrets out of client variables and Git. Configure log redaction for auth query strings, invitation path tokens and cookies at the hosting layer.
+4. Before permitting restricted registration, populate `private.pilot_signup_emails` with approved lowercase addresses via the SQL editor. Enable **Authentication → Hooks → Before User Created** using `public.check_pilot_signup`. An empty list denies all new users while the hook is active. Keep email confirmation enabled. Test the hook for both methods independently of SMTP filtering. Removing a pilot address does not revoke an existing account. Leave the hook enabled until public signup has separate approval.
+5. Enable Google in Supabase. Set the server variable `GOOGLE_AUTH_ORIGIN` to the exact app origin without a trailing slash and redeploy. The app checks Supabase provider availability before offering or starting Google sign-in. Test staging first. Obtain separate owner approval before activating production.
+
+### Google acceptance and rollback
+
+- While signup is closed, verify existing linked users can sign in and new accounts are refused. During restricted signup, check an approved new Google account skips email confirmation, uses its Google name and reaches household setup. Check an unlisted address fails through both methods even with an invitation.
+- Sign in with Google using a verified password account's email. Compare user ID, profile name, membership, history and preferences before and after. Confirm password login still works. A different Google account must have no access to that household. Set a first password through Forgot Password for a Google-only user and verify both methods reach the same account.
+- On desktop, mobile and installed PWA check account choice, cancellation, retry, explicit invitation acceptance, shopping list returns, sign-out and rejected callback replay. Verify recovery alone cannot read household data. Record results with #31.
+- To roll back, clear `GOOGLE_AUTH_ORIGIN`, redeploy and disable Google in Supabase. Keep the signup policy, identities and migrations intact. Existing sessions can remain active until revoked. Users can use password recovery. Pause new registrations separately during an incident.
+
 ## Low-stock digest setup
 
 Apply the reminder migrations and deploy the `reminder-digests` Edge Function to each
@@ -111,7 +132,8 @@ invitation and recovery links, keys and household data out of the evidence.
 3. Follow the hosted email and digest setup above for each project. Verify sender
    DNS in Resend and use distinct credentials per service and environment. Set the
    Auth Site URL to the exact app origin and allow only that origin's invitation
-   (`/invitations/*`) and recovery (`/reset-password?token=*`) destinations.
+   (`/invitations/*`), recovery (`/reset-password?token=*`) and configured Google
+   (`/auth/google`) destinations.
    Enforce approved addresses for **all** staging SMTP delivery using a recipient
    filtering relay before Resend. Test rejection of a controlled unlisted address
    before enabling mail. Configure and test the digest allowlist independently.
