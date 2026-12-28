@@ -19,18 +19,20 @@ export function wall(intervals) {
   return total
 }
 
-const mutations = new Set([
+export const mutations = new Set([
   'create_product_with_stock',
   'edit_product_with_stock',
   'record_stock_movement',
 ])
 
+export function intervals(spans, op) {
+  return spans.filter(([name]) => name === op).map(([, start, end]) => [start, end])
+}
+
 export function phases(spans, taps) {
-  const intervals = (op) =>
-    spans.filter(([name]) => name === op).map(([, start, end]) => [start, end])
-  const actions = intervals('action')
-  const navigation = intervals('navigation')
-  const sessions = intervals('household_session_is_valid')
+  const actions = intervals(spans, 'action')
+  const navigation = intervals(spans, 'navigation')
+  const sessions = intervals(spans, 'household_session_is_valid')
   const writes = spans.filter(([name]) => mutations.has(name))
   if (writes.length !== taps || actions.length !== taps) throw Error('missing acknowledgment')
   const before = [],
@@ -45,7 +47,11 @@ export function phases(spans, taps) {
     if (start < a || end > b) throw Error('incomplete action')
     before.push([a, start])
     refresh.push([end, b])
-    checks.push(...sessions.filter(([s, e]) => s >= a && e <= start))
+    // This revision checks the session once before each mutation. Never assign
+    // an overlapping render's check to a write when the timing is ambiguous.
+    const candidates = sessions.filter(([s, e]) => s >= a && e <= start)
+    if (candidates.length !== 1 || checks.includes(candidates[0])) throw Error('ambiguous session')
+    checks.push(candidates[0])
   }
   return {
     beforeWrite: wall(before),

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { confirmedSession } from '../../supabase/tests/helpers/confirmed-session.mjs'
-import { phases, summarize, wall } from './metrics.mjs'
+import { intervals, phases, summarize, wall } from './metrics.mjs'
 
 const {
   APP_TEST_URL: app,
@@ -135,10 +135,9 @@ async function measure(page, button, expected, taps) {
     .split('\n')
     .map((line) => JSON.parse(line))
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
-  const intervals = (list, op) =>
-    list.filter(([name]) => name === op).map(([, start, end]) => [start, end])
-  for (const op of new Set([...spans, ...requests].map(([name]) => name))) {
-    const times = intervals([...spans, ...requests], op)
+  const all = [...spans, ...requests]
+  for (const op of new Set(all.map(([name]) => name))) {
+    const times = intervals(all, op)
     result[op] = wall(times)
     result[op + 'Calls'] = times.length
   }
@@ -208,6 +207,7 @@ try {
       'browser request failed',
       'missing server timings',
       'incomplete action',
+      'ambiguous session',
     ].includes(error.message)
       ? error.message
       : 'browser or server unavailable',

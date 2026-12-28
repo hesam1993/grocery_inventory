@@ -46,7 +46,9 @@ test('distinguishes overlapping navigation and counts each pre-write check in a 
 test('later tap can complete before the previous action finishes streaming', () => {
   const result = phases(
     [
+      ['household_session_is_valid', 1, 3],
       ['record_stock_movement', 5, 9],
+      ['household_session_is_valid', 12, 14],
       ['record_stock_movement', 16, 20],
       ['action', 11, 25],
       ['action', 0, 30],
@@ -56,4 +58,23 @@ test('later tap can complete before the previous action finishes streaming', () 
   assert.equal(result.refresh, 21)
   assert.equal(result.concurrentActions, 14)
   assert.equal(result.beforeWrite, 10)
+})
+
+test('rejects a render check overlapping a later tap with ambiguous session timing', () => {
+  assert.throws(
+    () =>
+      phases(
+        [
+          ['action', 0, 30],
+          ['household_session_is_valid', 1, 3],
+          ['record_stock_movement', 5, 9],
+          ['action', 11, 35],
+          ['household_session_is_valid', 13, 15],
+          ['household_session_is_valid', 12, 17],
+          ['record_stock_movement', 18, 20],
+        ],
+        2,
+      ),
+    /ambiguous session/,
+  )
 })

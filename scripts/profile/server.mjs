@@ -2,6 +2,8 @@
 import { subscribe } from 'node:diagnostics_channel'
 import { appendFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { mutations } from './metrics.mjs'
+
 const { trace } = createRequire(import.meta.url)('next/dist/compiled/@opentelemetry/api')
 const file = process.env.PROFILE_FILE
 const origin = process.env.SUPABASE_TEST_URL
@@ -38,9 +40,7 @@ trace.setGlobalTracerProvider({ getTracer: () => tracer })
 const calls = new WeakMap()
 const operations = new Set([
   'household_session_is_valid',
-  'create_product_with_stock',
-  'edit_product_with_stock',
-  'record_stock_movement',
+  ...mutations,
   'latest_pantry_action',
   'products',
   'members',
