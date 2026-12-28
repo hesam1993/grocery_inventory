@@ -48,6 +48,8 @@ export GOOGLE_AUTH_ORIGIN=''
 npm run build -- "$@"
 if [[ ${PROFILE_SAVES:-} == 1 ]]; then
   export PROFILE_FILE="$workdir/timings"
+  PROFILE_START=$(node -p "Date.now()")
+  export PROFILE_START
   node --import ./scripts/profile/server.mjs node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
 else
   node_modules/.bin/next start -H 127.0.0.1 -p 3000 &

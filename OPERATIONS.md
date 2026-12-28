@@ -199,15 +199,17 @@ Run from the repo root with Docker and Chrome available, ports 3000 and 55320–
 ```sh
 node --test scripts/profile/metrics.test.mjs
 PROFILE_SAVES=1 bash scripts/check-release.sh --webpack
+PROFILE_SAVES=1 PROFILE_PRODUCTS=1001 bash scripts/check-release.sh --webpack
 ```
 
-This opt-in mode runs the benchmark instead of the integration suite. For a smoke test set `PROFILE_WARM=2` as well. Use the default 20 or more for comparisons. Each JSON line gives one flow. Every array contains the first observation, warm median and nearest-rank warm p95, in that order. Timings are milliseconds, fields ending in `Calls` count requests. Missing operations count as zero. Never retain a HAR, cookies, action payloads, query strings, screenshots or household data. The temporary server trace contains allowlisted operation labels and process-relative timing offsets only.
+This opt-in mode runs the benchmark instead of the integration suite. For a smoke test set `PROFILE_WARM=2` as well. Use the default 20 or more for comparisons. Each JSON line gives one flow. Every array contains the first observation, warm median and nearest-rank warm p95, in that order. Timings are milliseconds, fields ending in `Calls` count requests. Missing operations count as zero. Never retain a HAR, cookies, action payloads, query strings, screenshots or household data. The temporary server trace contains allowlisted operation labels and run-relative timing offsets and row counts only.
 
 ### Measurement boundaries
 
 - Chrome starts at the first captured click. The first animation frame with a visible Saving or Updating message, or the result if it arrives first, approximates feedback. This measures a paint opportunity, not display hardware latency. The current stock message is shared across the page.
 - Confirmation requires the expected row name and final quantity, cleared pending state, closed dialog and an enabled Restock or Bought control. Three rapid clicks are one sample from first click through the final result. Each accepted tap must have a matching POST and write. Setup, opening forms, typing and waiting for the page to settle are outside the timing.
-- Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. Keep browser and server clocks separate.
+- Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. With a Server Action redirect, Next fetches the destination internally during the POST. This registers as server `navigation` with no browser `get`.
+- `afterWrite` estimates time from the final mutation response trailers to the first usable frame. Chrome and Node use their high-resolution time origins on the same host. This includes any gap between the last visible Saving frame and the usable frame. `rows` sums Product and Shopping list rows using PostgREST Content-Range, excluding HEAD counts. Each sample checks for one membership lookup and one complete list traversal per write, with no editor or history reads. The fixture starts with 10 or 1,001 Products and keeps every Product on the list.
 - The profiling-only Node preload times Next's middleware span (`proxy`, including the proxy claims check) and Supabase HTTP calls through response trailers. `beforeWrite` includes the proxy, action setup and session validation. `preflightSession` isolates the session RPC inside this window. Total session RPCs also include rendering. Mutation timings include transport and database work. `refresh` is the POST's remaining server render and streaming window after the mutation response, including data reads and framework overhead. It is an upper bound on render work. `backend` merges all Supabase calls across requests. Concurrent requests and nested stages must not be added together.
 - Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. The current action path has one pre-write session RPC per mutation. The profiler rejects ambiguous samples if it cannot isolate exactly one such call in each window. Revisit this guard if #60 changes that contract. No application instrumentation runs in a normal deployment.
 
@@ -263,9 +265,33 @@ Staging routing was checked separately. An anonymous Inventory request to stagin
 | Inventory + ×3 | 3 | 0 | 3 | 6 | 3 | 3 | 6 | 0 | 0 | 3 |
 | Bought | 1 | 1 | 2 | 3 | 1 | 2 | 0 | 0 | 4 | 2 |
 
-### What to improve next
+### Save navigation results for #58
 
-- **#58 — Refresh and navigation.** Form saves spend 26.7–30.7 ms in the POST after the write. The follow-up GET overlaps that work by 21.7–25.8 ms. Removing a 32 ms request therefore need not save 32 ms. A typical add looks up membership twice and reads Products four times. Each Inventory list read also asks for the next page until it gets an empty batch. Edit adds one Product lookup. Bought reads the Shopping list four times. Aim for one list render and one membership lookup per form save, with warm median confirmation under 55 ms and p95 under 65 ms on the same fixture.
+The original action revalidated four paths and rendered the open form. The browser then requested the destination. Both renders checked membership, fetched header data and looked up the latest change. Add and edit read categories and the full Inventory in the POST, then the full Inventory again in the GET. Edit also read the selected Product. The large edit trace registered two browser GETs and three total list traversals. The stock form POST read the Product, history and Shopping list count before the GET loaded Inventory. Bought read the entire Shopping list twice.
+
+Successful saves now redirect with replacement history. The POST includes the destination render, with one pre-write session check and one session and membership verification for that render. All four invalidations remain. Stock taps and Undo continue to refresh in place. Both lists stop at a short batch under the configured 1,000-row API limit. An exact multiple still needs a final empty read.
+
+Comparison on the same local setup as #59, with 20 warm samples per flow. Small baseline timings come from #59. Large baseline timings use the same app at `4d127b6` with the larger fixture. The timings precede the final shopping scroll adjustment. Other local tests overlapped part of the run on a separate server. Treat small timing differences as noise.
+
+| Start | Flow | Browser requests | Reads | Rows | Before (ms) | After (ms) | After write (ms) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 10 | Add | 2 → 1 | 4 → 1 | 43 → 21.5 | 64.8 / 81.1 | 58.4 / 65.4 | 38.6 |
+| 10 | Rename | 2 → 1 | 5 → 1 | 63 → 31 | 64.3 / 80.7 | 64.2 / 64.9 | 40.8 |
+| 10 | Stock form | 2 → 1 | 4 → 1 | 32 → 31 | 65.5 / 96.2 | 55.8 / 64.7 | 37.5 |
+| 10 | Inventory + | 1 → 1 | 2 → 1 | 31 → 31 | 48.4 / 48.7 | 48 / 49 | 28.4 |
+| 10 | Inventory + ×3 | 3 → 3 | 6 → 3 | 93 → 93 | 66.4 / 82.5 | 65.7 / 82.9 | 25.3 |
+| 10 | Bought | 2 → 1 | 4 → 1 | 62 → 31 | 64.3 / 80.7 | 48.2 / 64.1 | 31.7 |
+| 1001 | Add | 2 → 1 | 6 → 2 | 2025 → 1012.5 | 200.2 / 222.4 | 190 / 200.3 | 178.4 → 171.3 |
+| 1001 | Rename | 3 → 1 | 10 → 2 | 3067 → 1022 | 189.4 / 205.6 | 182.7 / 194.9 | 172.4 → 163.5 |
+| 1001 | Stock form | 2 → 1 | 5 → 2 | 1023 → 1022 | 269.6 / 289.4 | 268.7 / 289 | 251.6 → 252.1 |
+| 1001 | Inventory + | 1 → 1 | 3 → 2 | 1022 → 1022 | 147.3 / 160.7 | 144 / 163.1 | 89.9 → 88.5 |
+| 1001 | Inventory + ×3 | 3 → 3 | 9 → 6 | 3066 → 3066 | 172.8 / 187.1 | 173.7 / 185.4 | 88.5 → 87.9 |
+| 1001 | Bought | 2 → 1 | 6 → 2 | 2044 → 1022 | 118 / 130.7 | 115.6 / 119.7 | 101 → 100.3 |
+
+Browser counts include POSTs and GETs. Read counts combine Products and Shopping list requests, including empty batches and the stock form's HEAD count. Baseline rows follow from the observed traversals and fixture size. After rows come from response headers. Add shows the warm median as the fixture grows. Other flows have 31 or 1,022 Products. Time columns show warm median / p95 in milliseconds from click to usable UI. The last column shows median time from write response to usable UI. Only the larger fixture has a before measurement for that interval.
+
+### Remaining targets
+
 - **#60 — Before the write.** The single tap's session RPC takes 3.2 ms of 8.2 ms before the write. The write takes 3.6 ms. A burst makes three pre-write checks and three more during rendering. The first target is a 25% reduction in median pre-write time with no p95 regression in confirmation. Keep authorization checks intact. Measure authenticated staging round trips and database execution separately before attributing cost to placement or locks.
 - **#61 — Per-Product feedback.** Three rapid taps take 66.4 ms at the median and 82.5 ms at p95 to confirm. Their three server responses overlap by 38.3 ms in aggregate (sum of POST durations less their union). The 49.6 ms render and stream window overlaps later writes. Despite a fast shared message, the row itself has no pending indicator. Target row-specific feedback by the next paint for each accepted tap, p95 within 33 ms at 60 Hz with the response held open. Keep final confirmed stock and history authoritative. Target a warm p95 under 75 ms for burst confirmation after the other improvements.
 

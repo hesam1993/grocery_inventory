@@ -583,11 +583,67 @@ test(
     await page.getByRole('link', { name: 'Edit Milk' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Product name').fill('Cream')
+    let destinationReads = 0
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/inventory' && url.searchParams.has('saved')) {
+        destinationReads++
+      }
+    })
     await dialog.getByRole('button', { name: 'Save product' }).click()
     await dialog.waitFor({ state: 'hidden' })
+    assert.equal(destinationReads, 0, 'the save response already contains the destination')
     await page.getByRole('link', { name: 'Edit Cream' }).waitFor({ timeout: 2000 })
+    assert.match(page.url(), /\/inventory\?saved=(\d+)#product-\1$/)
+    const saved = page.locator(new URL(page.url()).hash)
+    await saved.getByText('Cream', { exact: true }).waitFor()
+    assert.ok(await saved.evaluate((row) => row.getBoundingClientRect().top < innerHeight))
   },
 )
+
+test('a purchase keeps the shopping list scroll position', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  for (let i = 0; i < 15; i++) await add(owner, houseId, 'Item ' + i, 'Other')
+  await page.goto(app + '/shopping-list', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Bought Item 14', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Amount bought (each)').fill('1')
+  const before = await page.evaluate(() => scrollY)
+  assert.ok(before > 0)
+  await dialog.getByRole('button', { name: 'Confirm purchase' }).click()
+  await page.waitForURL(app + '/shopping-list')
+  await page.getByRole('link', { name: 'Shopping list (14)' }).waitFor()
+  assert.equal(await page.evaluate(() => scrollY), before)
+})
+
+test('Back shows fresh household views after a Count correction', chromeOnly, async (t) => {
+  const { page, owner, houseId } = await pantryBrowser(t)
+  const rice = await add(owner, houseId, 'Rice', 'Pantry')
+  await add(owner, houseId, 'Salt', 'Pantry')
+  const link = (name) => page.getByRole('link', { name, exact: true })
+  await page.goto(app, { waitUntil: 'networkidle' })
+  await link('Shopping list (2)').click()
+  await page.getByRole('button', { name: 'Bought Rice' }).waitFor()
+  await link('Activity').click()
+  await link('Added Salt').waitFor()
+  await link('Inventory').click()
+  await link('Manage stock for Salt').click()
+  await page.getByLabel('Movement', { exact: true }).selectOption('correction')
+  await page.locator('#stock-amount').fill('3')
+  await restock(owner, houseId, rice, '2', 'each')
+  await page.getByRole('button', { name: 'Save stock movement' }).click()
+  await link('Shopping list (0)').waitFor()
+  await page.getByText('2 each', { exact: true }).waitFor()
+  await page.goBack()
+  await page.getByText('3 each', { exact: true }).waitFor()
+  await page.goBack()
+  await link('Corrected count for Salt').waitFor()
+  await link('Restocked Rice').waitFor()
+  await page.goBack()
+  await page.getByText('All stocked up').waitFor()
+  await page.goBack()
+  await page.getByText('2 products · All stocked up').waitFor()
+})
 
 test('retrying a lost edit response confirms the same correction', chromeOnly, async (t) => {
   const { page, owner, houseId } = await pantryBrowser(t)

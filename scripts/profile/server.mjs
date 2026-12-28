@@ -9,9 +9,15 @@ const file = process.env.PROFILE_FILE
 const origin = process.env.SUPABASE_TEST_URL
 if (!file || new URL(origin).hostname !== '127.0.0.1') throw Error('Local profiling only')
 
-function begin(name) {
-  const start = performance.now()
-  return () => appendFileSync(file, JSON.stringify([name, start, performance.now()]) + '\n')
+// Shared local clock for the browser frame and the last write response.
+const offset = performance.timeOrigin - Number(process.env.PROFILE_START)
+function begin(name, call) {
+  const start = offset + performance.now()
+  return () =>
+    appendFileSync(
+      file,
+      JSON.stringify([name, start, offset + performance.now(), call?.rows]) + '\n',
+    )
 }
 
 subscribe('http.server.request.start', ({ request, response }) => {
@@ -55,6 +61,21 @@ subscribe('undici:request:create', ({ request }) => {
   const path = request.path.split('?')[0]
   const rpc = path.split('/').at(-1)
   const name = operations.has(rpc) ? rpc : path.startsWith('/auth/') ? 'auth' : 'read'
-  calls.set(request, begin(name))
+  const call = { name }
+  call.end = begin(name, call)
+  calls.set(request, call)
 })
-subscribe('undici:request:trailers', ({ request }) => calls.get(request)?.())
+subscribe('undici:request:headers', ({ request, response }) => {
+  const call = calls.get(request)
+  if (request.method === 'HEAD' || !call || !['products', 'shopping_list'].includes(call.name))
+    return
+  const headers = response.headers
+  for (let i = 0; i < headers.length; i += 2) {
+    if (headers[i].toString().toLowerCase() !== 'content-range') continue
+    const range = /^(\d+)-(\d+)\//.exec(headers[i + 1].toString())
+    call.rows = range ? Number(range[2]) - Number(range[1]) + 1 : 0
+  }
+})
+subscribe('undici:request:trailers', ({ request }) => {
+  calls.get(request)?.end()
+})

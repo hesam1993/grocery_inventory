@@ -20,10 +20,7 @@ export function ProductArchiveForm({
   version: string
   archived: boolean
 }) {
-  const { action, result, pending, retry } = useProductSubmission(
-    changeProductArchive,
-    archived ? '/inventory' : '/inventory?archived=1',
-  )
+  const { action, result, pending, retry } = useProductSubmission(changeProductArchive)
   const [count, setCount] = useState('')
   const review = result.status === 'review'
   const label = archived ? 'Confirm count and restore' : 'Archive product'

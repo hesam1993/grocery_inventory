@@ -189,6 +189,7 @@ async function InventoryList({
     products.push(
       ...data.map((product) => ({ ...product, status: archived ? null : stockStatus(product) })),
     )
+    if (data.length < pageSize) break
     afterId = lastProduct.id
   }
 

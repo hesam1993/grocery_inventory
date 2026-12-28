@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { confirmedSession } from '../../supabase/tests/helpers/confirmed-session.mjs'
-import { intervals, phases, summarize, wall } from './metrics.mjs'
+import { checkReads, intervals, mutations, phases, summarize, wall } from './metrics.mjs'
 
 const {
   APP_TEST_URL: app,
@@ -10,15 +10,18 @@ const {
   SUPABASE_TEST_ADMIN_KEY: adminKey,
   PROFILE_FILE: file,
 } = process.env
+const size = Number(process.env.PROFILE_PRODUCTS || 10)
 const warm = Number(process.env.PROFILE_WARM || 20)
 if (
   !file ||
+  !Number.isFinite(Number(process.env.PROFILE_START)) ||
+  ![10, 1001].includes(size) ||
   ![url, app].every((x) => new URL(x).hostname === '127.0.0.1') ||
   !Number.isInteger(warm) ||
   warm < 1 ||
   warm > 100
 )
-  throw Error('Expected local release environment and 1–100 warm samples')
+  throw Error('Expected local release environment, 10 or 1001 Products and 1–100 warm samples')
 
 async function checked(call) {
   const { data, error } = await call
@@ -32,7 +35,7 @@ async function setup(page) {
   const { house_id } = await checked(db.from('members').select('house_id').single())
   const { id } = await checked(db.from('categories').select('id').eq('name', 'Pantry').single())
   let target
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < size; i++) {
     const product = await checked(
       db.rpc('create_product_with_stock', {
         p_household_id: house_id,
@@ -95,7 +98,12 @@ function observe({ name, count, shopping }) {
                 : el.textContent === count + ' each',
             )
           if (pending || ready) feedback ??= performance.now() - start
-          if (ready) return resolve({ feedback, confirmed: performance.now() - start })
+          if (ready)
+            return resolve({
+              feedback,
+              readyAt: performance.timeOrigin + performance.now(),
+              confirmed: performance.now() - start,
+            })
           if (elapsed > 8000) return resolve(null)
           requestAnimationFrame(frame)
         }
@@ -124,7 +132,9 @@ async function measure(page, button, expected, taps) {
   const requests = await Promise.all(
     started.map(async (req) => {
       const response = await req.response()
-      if (!response || !response.ok()) throw Error('browser request failed')
+      if (!response || (!response.ok() && response.status() !== 303)) {
+        throw Error('browser request failed')
+      }
       await response.finished()
       const { startTime, responseEnd } = req.timing()
       return [req.method() === 'POST' ? 'post' : 'get', startTime, startTime + responseEnd]
@@ -135,6 +145,11 @@ async function measure(page, button, expected, taps) {
     .split('\n')
     .map((line) => JSON.parse(line))
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
+  const timings = phases(spans, taps)
+  const lastWrite = spans.findLast(([op]) => mutations.has(op))
+  result.afterWrite = result.readyAt - Number(process.env.PROFILE_START) - lastWrite[2]
+  delete result.readyAt
+  result.rows = spans.reduce((total, [, , , rows]) => total + (rows ?? 0), 0)
   const all = [...spans, ...requests]
   for (const op of new Set(all.map(([name]) => name))) {
     const times = intervals(all, op)
@@ -143,7 +158,7 @@ async function measure(page, button, expected, taps) {
   }
   if (!result.proxy || !result.household_session_is_valid) throw Error('missing server timings')
   result.browser = wall(requests.map(([, a, b]) => [a, b]))
-  return { ...result, ...phases(spans, taps) }
+  return { ...result, ...timings }
 }
 
 async function run(page) {
@@ -177,9 +192,14 @@ async function run(page) {
         button = page.getByRole('button', { name: 'Restock ' + name, exact: true })
         count += taps
       }
-      rows.push(
-        await measure(page, button, { name, count: flow === 'add' ? 0 : count, shopping }, taps),
+      const sample = await measure(
+        page,
+        button,
+        { name, count: flow === 'add' ? 0 : count, shopping },
+        taps,
       )
+      checkReads(sample, size + (flow === 'add' ? i : warm) + 1, taps, shopping)
+      rows.push(sample)
     }
     const metrics = Object.fromEntries(
       [...new Set(rows.flatMap(Object.keys))].map((k) => [
@@ -187,7 +207,7 @@ async function run(page) {
         summarize(rows.map((r) => r[k] ?? 0)),
       ]),
     )
-    console.log(JSON.stringify({ flow, warm, metrics }))
+    console.log(JSON.stringify({ flow, size, warm, metrics }))
   }
 }
 
@@ -200,6 +220,8 @@ try {
   console.error(
     'Profile failed',
     [
+      'unexpected form render',
+      'unexpected list reads',
       'fixture',
       'confirmation',
       'missing acknowledgment',

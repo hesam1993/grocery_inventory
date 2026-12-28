@@ -41,6 +41,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
 
   type ListItem = Omit<Database['public']['Views']['shopping_list']['Row'], 'house_id' | 'quantity'>
   const products: (ListItem & { quantity: string; status: 'empty' | 'low' })[] = []
+  const pageSize = 1000
   let afterId = 0
 
   for (;;) {
@@ -50,7 +51,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
       .eq('house_id', householdId)
       .gt('id', afterId)
       .order('id')
-      .limit(1000)
+      .limit(pageSize)
 
     if (error) {
       return <ShoppingListError />
@@ -62,6 +63,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
     const items = shoppingItems(data)
     if (!items) return <ShoppingListError />
     products.push(...items)
+    if (data.length < pageSize) break
     afterId = lastProduct.id
   }
 

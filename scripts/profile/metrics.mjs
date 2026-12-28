@@ -67,3 +67,14 @@ export function phases(spans, taps) {
     ),
   }
 }
+
+// Check each sample so a duplicate render can't hide below the median.
+export function checkReads(sample, products, taps, shopping) {
+  if (sample.membersCalls !== taps || sample.categoriesCalls || sample.stock_historyCalls) {
+    throw Error('unexpected form render')
+  }
+  const reads = shopping ? sample.shopping_listCalls : sample.productsCalls
+  if (reads !== taps * (Math.floor(products / 1000) + 1) || sample.rows !== products * taps) {
+    throw Error('unexpected list reads')
+  }
+}

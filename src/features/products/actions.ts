@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect, RedirectType } from 'next/navigation'
 import { z } from 'zod'
 
 import { getVerifiedClaims } from '@/src/features/auth/session'
@@ -10,7 +11,7 @@ import { parseQuantity, stockUnits } from './stock-units'
 
 export type ProductActionResult =
   | { status: 'idle' }
-  | { status: 'saved'; productId?: number }
+  | { status: 'saved' }
   | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
@@ -161,7 +162,7 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
   }
 
   revalidateProductViews()
-  return { status: 'saved', productId: data ?? undefined }
+  redirect(data ? `/inventory?saved=${data}#product-${data}` : '/inventory', RedirectType.replace)
 }
 
 const stepSubmission = relativeStockSubmission.extend({
@@ -247,7 +248,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
   if (error) return rejected('Unable to record stock. Check the amount and try again.')
 
   revalidateProductViews()
-  return { status: 'saved' }
+  redirect(formData.has('purchase') ? '/shopping-list' : '/inventory', RedirectType.replace)
 }
 
 export async function changeProductArchive(formData: FormData): Promise<ProductActionResult> {
@@ -300,7 +301,7 @@ export async function changeProductArchive(formData: FormData): Promise<ProductA
   }
 
   revalidateProductViews()
-  return { status: 'saved' }
+  redirect(restoring ? '/inventory' : '/inventory?archived=1', RedirectType.replace)
 }
 
 const pantryOperation = z.enum(['undo', 'dismiss'])
