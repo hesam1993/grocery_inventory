@@ -330,3 +330,22 @@ test('one emailed reset capability permits only one of two simultaneous password
     password: attempts.find(({ destination }) => destination === '/login?passwordReset=1').password,
   })
 })
+
+test('a verified account without a password can set its first password and keep its identity', async () => {
+  const email = 'first-password-' + randomUUID() + '@example.com'
+  const { user } = await checked(
+    client(adminKey).auth.admin.createUser({ email, email_confirm: true }),
+  )
+  await post('/auth/account-email', { kind: 'recovery', email })
+  const link = messageLink(await emailMessage(email, recoverySubject))
+  const continued = await post('/auth/recovery/continue', { token: link.searchParams.get('token') })
+  const password = randomUUID()
+  const response = await post(
+    '/reset-password/update',
+    { password, confirmPassword: password },
+    cookiesFrom(continued),
+  )
+  assert.equal(response.headers.get('location'), '/login?passwordReset=1')
+  const { session } = await signIn({ email, password })
+  assert.equal(session.user.id, user.id)
+})

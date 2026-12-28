@@ -191,6 +191,7 @@
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
     "additional_redirect_urls": [
+      "http://127.0.0.1:3000/auth/google",
       "https://127.0.0.1:3000",
       "http://127.0.0.1:3000/invitations/*",
       "http://localhost:3000/invitations/*",
@@ -386,6 +387,11 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+      },
       "apple": {
         "enabled": false,
         "client_id": "",

@@ -8,7 +8,10 @@ mkdir "$workdir/supabase"
 cp -R supabase/{templates,migrations} "$workdir/supabase/"
 # Keep the app origin used by the email templates. Give the disposable stack
 # its own ports and enough local Auth capacity for the entire suite.
-sed -e "s/\"grocery-pwa\"/\"$project\"/" \
+export SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=release-test.apps.googleusercontent.com
+export SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=release-test
+sed -e '/"google": {/,/}/s/"enabled": false/"enabled": true/' \
+    -e "s/\"grocery-pwa\"/\"$project\"/" \
     -e 's/: 5432/: 5532/g' \
     -e 's/"email_sent": 2,/"email_sent": 100,/' \
     -e 's/"sign_in_sign_ups": 30,/"sign_in_sign_ups": 200,/' \
@@ -30,6 +33,11 @@ export SUPABASE_SECRET_KEY="${SECRET_KEY:?}"
 export SUPABASE_TEST_URL="$API_URL" SUPABASE_TEST_KEY="$PUBLISHABLE_KEY" SUPABASE_TEST_ADMIN_KEY="$SECRET_KEY"
 export MAILPIT_TEST_URL="${MAILPIT_URL:?}" APP_TEST_URL=http://127.0.0.1:3000
 
+for test_sql in supabase/tests/*.sql; do
+  docker exec -i "supabase_db_$project" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$test_sql"
+done
+
+export GOOGLE_AUTH_ORIGIN=''
 npm run build -- "$@"
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
 server=$!
@@ -42,5 +50,12 @@ wait_for_login() {
   echo "Timed out waiting for $APP_TEST_URL/login" >&2
   return 1
 }
+wait_for_login
+node --test supabase/tests/google.test.mjs
+kill "$server"
+wait "$server" || true
+export GOOGLE_AUTH_ORIGIN="$APP_TEST_URL"
+node_modules/.bin/next start -H 127.0.0.1 -p 3000 &
+server=$!
 wait_for_login
 node --test --test-concurrency=1 supabase/tests/*.test.mjs
