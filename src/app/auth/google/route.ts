@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers'
-import { authRedirect } from '@/src/features/auth/account-recovery'
+import { authRedirect, isSameOrigin } from '@/src/features/auth/account-recovery'
 import { googleEnabled, googleOrigin } from '@/src/features/auth/google'
 import { isShoppingListSignInTarget, loginDestination } from '@/src/features/auth/login-destination'
 import { getInvitationToken } from '@/src/features/households/invitation-links'
@@ -20,16 +20,23 @@ function context(input: FormData | URLSearchParams) {
     destination: loginDestination(invitation, next),
     retry(reason?: 'failed' | 'closed') {
       if (reason) params.set('google', reason)
-      return authRedirect('/' + page + (params.size ? '?' + params : ''))
+      // Explicitly clear any OAuth error fragment inherited across redirects.
+      return authRedirect('/' + page + (params.size ? '?' + params : '') + '#')
     },
   }
 }
 
 export async function POST(request: Request) {
   const origin = googleOrigin()
-  if (!origin || !(await googleEnabled())) return new Response(null, { status: 404 })
-  if (request.headers.get('origin') !== origin) return new Response(null, { status: 403 })
+  if (
+    !isSameOrigin(request) ||
+    !request.headers.get('origin') ||
+    (origin && request.headers.get('origin') !== origin)
+  ) {
+    return new Response(null, { status: 403 })
+  }
   const attempt = context(await request.formData())
+  if (!origin || !(await googleEnabled())) return attempt.retry('failed')
   const { auth } = await createClient()
   const { data, error } = await auth.signInWithOAuth({
     provider: 'google',

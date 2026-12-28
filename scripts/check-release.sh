@@ -10,7 +10,8 @@ cp -R supabase/{templates,migrations} "$workdir/supabase/"
 # its own ports and enough local Auth capacity for the entire suite.
 export SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=release-test.apps.googleusercontent.com
 export SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=release-test
-sed -e '/"google": {/,/}/s/"enabled": false/"enabled": true/' \
+sed -e '/"before_user_created": {/,/}/s/"enabled": false/"enabled": true/' \
+    -e '/"google": {/,/}/s/"enabled": false/"enabled": true/' \
     -e "s/\"grocery-pwa\"/\"$project\"/" \
     -e 's/: 5432/: 5532/g' \
     -e 's/"email_sent": 2,/"email_sent": 100,/' \
@@ -37,6 +38,10 @@ for test_sql in supabase/tests/*.sql; do
   docker exec -i "supabase_db_$project" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$test_sql"
 done
 
+# Only these two synthetic public signups should pass the pilot hook.
+export TEST_PILOT_ID="$project"
+docker exec -i "supabase_db_$project" psql -U postgres -v ON_ERROR_STOP=1 \
+  -c "insert into private.pilot_signup_emails values ('confirm-$project@example.com'), ('unconfirmed-$project@example.com')"
 export GOOGLE_AUTH_ORIGIN=''
 npm run build -- "$@"
 node_modules/.bin/next start -H 127.0.0.1 -p 3000 &

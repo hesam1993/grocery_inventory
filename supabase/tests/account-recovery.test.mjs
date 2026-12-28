@@ -141,7 +141,7 @@ test('reset email preview works across browsers, only the confirmed update consu
   const before = await fetch(new URL('/', app), { headers: { cookie: oldAppCookie } })
   assert.match(await before.text(), /Password reset tests/)
 
-  const unconfirmed = `unconfirmed-${randomUUID()}@example.com`
+  const unconfirmed = `unconfirmed-${process.env.TEST_PILOT_ID || randomUUID()}@example.com`
   await checked(client().auth.signUp({ email: unconfirmed, password: randomUUID() }))
   const addresses = [
     credentials.email,
@@ -261,7 +261,7 @@ test('a Supabase recovery OTP session cannot read or change household data', asy
 })
 
 test('resent signup confirmation activates the original account and opens an approved app session', async () => {
-  const email = `confirm-${randomUUID()}@example.com`
+  const email = `confirm-${process.env.TEST_PILOT_ID || randomUUID()}@example.com`
   const password = randomUUID()
   const { user, session } = await checked(client().auth.signUp({ email, password }))
   assert.equal(session, null)
@@ -349,3 +349,18 @@ test('a verified account without a password can set its first password and keep 
   const { session } = await signIn({ email, password })
   assert.equal(session.user.id, user.id)
 })
+
+test(
+  'pilot Auth blocks new addresses while existing users can sign in',
+  { skip: !process.env.TEST_PILOT_ID },
+  async () => {
+    const credentials = await account()
+    const { error } = await client().auth.signUp({
+      email: 'blocked-' + randomUUID() + '@example.com',
+      password: randomUUID(),
+    })
+    assert.equal(error?.message, 'Registration is currently closed.')
+    const { session } = await signIn(credentials)
+    assert.equal(session.user.id, credentials.user.id)
+  },
+)

@@ -6,7 +6,11 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LoginForm } from '@/src/features/auth/components/login-form'
-import { isShoppingListSignInTarget, loginDestination } from '@/src/features/auth/login-destination'
+import {
+  isShoppingListSignInTarget,
+  loginDestination,
+  signInPage,
+} from '@/src/features/auth/login-destination'
 import { getVerifiedClaims } from '@/src/features/auth/session'
 import { authPath, getInvitationToken } from '@/src/features/households/invitation-links'
 
@@ -36,14 +40,13 @@ async function SignIn({ searchParams }: Pick<PageProps<'/login'>, 'searchParams'
   return (
     <>
       <h1 className="mb-6 text-2xl font-semibold">Sign in</h1>
-      {(await googleEnabled()) && (
-        <GoogleSignIn
-          page="login"
-          invitation={invitation}
-          shopping={shopping}
-          error={params.google}
-        />
-      )}
+      <GoogleSignIn
+        enabled={await googleEnabled()}
+        page="login"
+        invitation={invitation}
+        shopping={shopping}
+        error={params.google}
+      />
       {params.passwordReset === '1' && (
         <p role="status" className="mb-4">
           Your password was changed. Sign in with your new password.
@@ -60,14 +63,7 @@ async function SignIn({ searchParams }: Pick<PageProps<'/login'>, 'searchParams'
       </div>
       <p className="mt-4 text-sm">
         New here?{' '}
-        <Link
-          href={
-            shopping && !invitation
-              ? '/register?next=shopping-list'
-              : authPath('/register', invitation)
-          }
-          className="underline"
-        >
+        <Link href={signInPage('/register', invitation, shopping)} className="underline">
           Create an account
         </Link>
       </p>

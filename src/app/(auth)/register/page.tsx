@@ -5,10 +5,14 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
-import { isShoppingListSignInTarget, loginDestination } from '@/src/features/auth/login-destination'
+import {
+  isShoppingListSignInTarget,
+  loginDestination,
+  signInPage,
+} from '@/src/features/auth/login-destination'
 import { RegisterForm } from '@/src/features/auth/components/register-form'
 import { getVerifiedClaims } from '@/src/features/auth/session'
-import { authPath, getInvitationToken } from '@/src/features/households/invitation-links'
+import { getInvitationToken } from '@/src/features/households/invitation-links'
 
 export const metadata: Metadata = { referrer: 'same-origin' }
 
@@ -36,23 +40,17 @@ async function Registration({ searchParams }: Pick<PageProps<'/register'>, 'sear
   return (
     <>
       <h1 className="mb-6 text-2xl font-semibold">Create your account</h1>
-      {(await googleEnabled()) && (
-        <GoogleSignIn
-          page="register"
-          invitation={invitation}
-          shopping={shopping}
-          error={params.google}
-        />
-      )}
+      <GoogleSignIn
+        enabled={await googleEnabled()}
+        page="register"
+        invitation={invitation}
+        shopping={shopping}
+        error={params.google}
+      />
       <RegisterForm invitation={invitation} />
       <p className="mt-4 text-sm">
         Already have an account?{' '}
-        <Link
-          href={
-            shopping && !invitation ? '/login?next=shopping-list' : authPath('/login', invitation)
-          }
-          className="underline"
-        >
+        <Link href={signInPage('/login', invitation, shopping)} className="underline">
           Sign in
         </Link>
       </p>
