@@ -209,7 +209,7 @@ This opt-in mode runs the benchmark instead of the integration suite. For a smok
 - Chrome starts at the first captured click. The first animation frame with a visible Saving or Updating message, or the result if it arrives first, approximates feedback. This measures a paint opportunity, not display hardware latency. The current stock message is shared across the page.
 - Confirmation requires the expected row name and final quantity, cleared pending state, closed dialog and an enabled Restock or Bought control. Three rapid clicks are one sample from first click through the final result. Each accepted tap must have a matching POST and write. Setup, opening forms, typing and waiting for the page to settle are outside the timing.
 - Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. With a Server Action redirect, Next fetches the destination internally during the POST. This registers as server `navigation` with no browser `get`.
-- `afterWrite` estimates time from the final mutation response trailers to the first usable frame. Chrome and Node use their high-resolution time origins on the same host. This includes any gap between the last visible Saving frame and the usable frame. `rows` sums Product and Shopping list rows using PostgREST Content-Range, excluding HEAD counts. Each sample checks for one membership lookup and one complete list traversal per write, with no editor or history reads. The fixture starts with 10 or 1,001 Products and keeps every Product on the list.
+- `afterWrite` estimates time from the final mutation response trailers to the first usable frame. Chrome and Node use their high-resolution time origins on the same host. This includes any gap between the last visible Saving frame and the usable frame. `pendingAfterWrite` counts only intervals from a visible pending frame to the next sampled frame, clipped to start at the last write response. `rows` sums Product and Shopping list rows using PostgREST Content-Range, excluding HEAD counts. Each sample checks for one membership lookup and one complete list traversal per write, with no editor or history reads. The fixture starts with 10 or 1,001 Products and keeps every Product on the list.
 - The profiling-only Node preload times Next's middleware span (`proxy`, including the proxy claims check) and Supabase HTTP calls through response trailers. `beforeWrite` includes the proxy, action setup and session validation. `preflightSession` isolates the session RPC inside this window. Total session RPCs also include rendering. Mutation timings include transport and database work. `refresh` is the POST's remaining server render and streaming window after the mutation response, including data reads and framework overhead. It is an upper bound on render work. `backend` merges all Supabase calls across requests. Concurrent requests and nested stages must not be added together.
 - Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. The current action path has one pre-write session RPC per mutation. The profiler rejects ambiguous samples if it cannot isolate exactly one such call in each window. Revisit this guard if #60 changes that contract. No application instrumentation runs in a normal deployment.
 
@@ -271,24 +271,28 @@ The original action revalidated four paths and rendered the open form. The brows
 
 Successful saves now redirect with replacement history. The POST includes the destination render, with one pre-write session check and one session and membership verification for that render. All four invalidations remain. Stock taps and Undo continue to refresh in place. Both lists stop at a short batch under the configured 1,000-row API limit. An exact multiple still needs a final empty read.
 
-Comparison on the same local setup as #59, with 20 warm samples per flow. Small baseline timings come from #59. Large baseline timings use the same app at `4d127b6` with the larger fixture. The timings precede the final shopping scroll adjustment. Other local tests overlapped part of the run on a separate server. Treat small timing differences as noise.
+Comparison on the same local setup as #59, with 20 warm samples per flow. Small baseline timings come from #59. Large baseline timings use the same app at `4d127b6` with the larger fixture. Treat small timing differences as noise.
 
-| Start | Flow | Browser requests | Reads | Rows | Before (ms) | After (ms) | After write (ms) |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 10 | Add | 2 → 1 | 4 → 1 | 43 → 21.5 | 64.8 / 81.1 | 58.4 / 65.4 | 38.6 |
-| 10 | Rename | 2 → 1 | 5 → 1 | 63 → 31 | 64.3 / 80.7 | 64.2 / 64.9 | 40.8 |
-| 10 | Stock form | 2 → 1 | 4 → 1 | 32 → 31 | 65.5 / 96.2 | 55.8 / 64.7 | 37.5 |
-| 10 | Inventory + | 1 → 1 | 2 → 1 | 31 → 31 | 48.4 / 48.7 | 48 / 49 | 28.4 |
-| 10 | Inventory + ×3 | 3 → 3 | 6 → 3 | 93 → 93 | 66.4 / 82.5 | 65.7 / 82.9 | 25.3 |
-| 10 | Bought | 2 → 1 | 4 → 1 | 62 → 31 | 64.3 / 80.7 | 48.2 / 64.1 | 31.7 |
-| 1001 | Add | 2 → 1 | 6 → 2 | 2025 → 1012.5 | 200.2 / 222.4 | 190 / 200.3 | 178.4 → 171.3 |
-| 1001 | Rename | 3 → 1 | 10 → 2 | 3067 → 1022 | 189.4 / 205.6 | 182.7 / 194.9 | 172.4 → 163.5 |
-| 1001 | Stock form | 2 → 1 | 5 → 2 | 1023 → 1022 | 269.6 / 289.4 | 268.7 / 289 | 251.6 → 252.1 |
-| 1001 | Inventory + | 1 → 1 | 3 → 2 | 1022 → 1022 | 147.3 / 160.7 | 144 / 163.1 | 89.9 → 88.5 |
-| 1001 | Inventory + ×3 | 3 → 3 | 9 → 6 | 3066 → 3066 | 172.8 / 187.1 | 173.7 / 185.4 | 88.5 → 87.9 |
-| 1001 | Bought | 2 → 1 | 6 → 2 | 2044 → 1022 | 118 / 130.7 | 115.6 / 119.7 | 101 → 100.3 |
+| Start | Flow | Browser requests | Reads | Rows | Before (ms) | After (ms) | After write (ms) | Pending (ms) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 10 | Add | 2 → 1 | 4 → 1 | 43 → 21.5 | 64.8 / 81.1 | 51.5 / 65.4 | 32.8 | 32.7 |
+| 10 | Rename | 2 → 1 | 5 → 1 | 63 → 31 | 64.3 / 80.7 | 53.7 / 64.7 | 35.7 | 35.3 |
+| 10 | Stock form | 2 → 1 | 4 → 1 | 32 → 31 | 65.5 / 96.2 | 57.6 / 65 | 39.3 | 39.2 |
+| 10 | Inventory + | 1 → 1 | 2 → 1 | 31 → 31 | 48.4 / 48.7 | 48.4 / 49.2 | 31.2 | 30.7 |
+| 10 | Inventory + ×3 | 3 → 3 | 6 → 3 | 93 → 93 | 66.4 / 82.5 | 65.5 / 66.6 | 26.1 | 25.7 |
+| 10 | Bought | 2 → 1 | 4 → 1 | 62 → 31 | 64.3 / 80.7 | 47.7 / 50.7 | 30.5 | 30.4 |
+| 1001 | Add | 2 → 1 | 6 → 2 | 2025 → 1012.5 | 200.2 / 222.4 | 181.4 / 188.8 | 178.4 → 164.7 | 162.8 |
+| 1001 | Rename | 3 → 1 | 10 → 2 | 3067 → 1022 | 189.4 / 205.6 | 178.6 / 185.6 | 172.4 → 159.9 | 157.9 |
+| 1001 | Stock form | 2 → 1 | 5 → 2 | 1023 → 1022 | 269.6 / 289.4 | 252.8 / 268.8 | 251.6 → 234.7 | 232.9 |
+| 1001 | Inventory + | 1 → 1 | 3 → 2 | 1022 → 1022 | 147.3 / 160.7 | 142.5 / 163.7 | 89.9 → 87 | 84.1 |
+| 1001 | Inventory + ×3 | 3 → 3 | 9 → 6 | 3066 → 3066 | 172.8 / 187.1 | 167.2 / 183.5 | 88.5 → 86.3 | 83.6 |
+| 1001 | Bought | 2 → 1 | 6 → 2 | 2044 → 1022 | 118 / 130.7 | 113.4 / 117.4 | 101 → 96 | 95 |
 
-Browser counts include POSTs and GETs. Read counts combine Products and Shopping list requests, including empty batches and the stock form's HEAD count. Baseline rows follow from the observed traversals and fixture size. After rows come from response headers. Add shows the warm median as the fixture grows. Other flows have 31 or 1,022 Products. Time columns show warm median / p95 in milliseconds from click to usable UI. The last column shows median time from write response to usable UI. Only the larger fixture has a before measurement for that interval.
+Browser counts include POSTs and GETs. Read counts combine Products and Shopping list requests, including empty batches and the stock form's HEAD count. Baseline rows follow from the observed traversals and fixture size. After rows come from response headers. Add shows the warm median as the fixture grows. Other flows have 31 or 1,022 Products. Time columns show warm median / p95 in milliseconds from click to usable UI. After write shows median time from write response to usable UI. Only the larger fixture has a before measurement for that interval. Pending shows the final build’s median visible Saving or Updating time after the last write.
+
+For small forms the target was below 55 ms median and below 65 ms p95. Rename and Bought met both. Add missed p95 by 0.4 ms. The stock form missed the median by 2.6 ms and reached exactly 65 ms at p95. The large single tap's p95 increased by 3 ms.
+
+In the final form traces the internal destination GET took 26.9–29.8 ms at the median on the small fixture and 40.9–43.1 ms on the large fixture. It ran entirely within the POST's respective 28.4–31.4 ms and 42.8–44.3 ms post-write windows. The remaining large Inventory delay extends well beyond the server response. The whole list still reaches the browser, and the frame observer itself scans the page. A client rendering profile would help separate those costs.
 
 ### Remaining targets
 

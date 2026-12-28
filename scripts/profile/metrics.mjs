@@ -74,6 +74,8 @@ export function checkReads(sample, products, taps, shopping) {
     throw Error('unexpected form render')
   }
   const reads = shopping ? sample.shopping_listCalls : sample.productsCalls
+  const otherReads = shopping ? sample.productsCalls : sample.shopping_listCalls
+  if (otherReads) throw Error('unexpected list reads')
   if (reads !== taps * (Math.floor(products / 1000) + 1) || sample.rows !== products * taps) {
     throw Error('unexpected list reads')
   }

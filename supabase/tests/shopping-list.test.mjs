@@ -616,6 +616,43 @@ test('a purchase keeps the shopping list scroll position', chromeOnly, async (t)
   assert.equal(await page.evaluate(() => scrollY), before)
 })
 
+test('pantry views agree after adding, editing, consuming and undoing', chromeOnly, async (t) => {
+  const { page } = await pantryBrowser(t)
+  const link = (name) => page.getByRole('link', { name, exact: true })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+
+  async function checkViews(name, quantity, activity) {
+    await link('Edit ' + name).waitFor()
+    await page.getByRole('main').getByText(quantity + ' each', { exact: true }).waitFor()
+    await link(quantity ? 'Shopping list (0)' : 'Shopping list (1)').click()
+    if (quantity) await page.getByText('All stocked up').waitFor()
+    else await button('Bought ' + name).waitFor()
+    await link('Activity').click()
+    await link(activity).waitFor()
+    await link('My Pantry').click()
+    const summary = quantity ? '1 product · All stocked up' : '1 product · 1 needs restocking'
+    await page.getByText(summary).waitFor()
+    await link('Inventory').click()
+    await link('Edit ' + name).waitFor()
+  }
+
+  await page.goto(app + '/inventory?add=1', { waitUntil: 'networkidle' })
+  await dialog.getByLabel('Product name').fill('Milk')
+  await dialog.getByLabel('Category').selectOption({ label: 'Dairy & eggs' })
+  await button('Save product').click()
+  await checkViews('Milk', 0, 'Added Milk')
+  await link('Edit Milk').click()
+  await dialog.getByLabel('Product name').fill('Cream')
+  await dialog.getByLabel('On hand').fill('1')
+  await button('Save product').click()
+  await checkViews('Cream', 1, 'Renamed Milk to Cream')
+  await button('Consume Cream').click()
+  await checkViews('Cream', 0, 'Consumed Cream')
+  await button('Undo').click()
+  await checkViews('Cream', 1, 'Undid stock change for Cream')
+})
+
 test('Back shows fresh household views after a Count correction', chromeOnly, async (t) => {
   const { page, owner, houseId } = await pantryBrowser(t)
   const rice = await add(owner, houseId, 'Rice', 'Pantry')

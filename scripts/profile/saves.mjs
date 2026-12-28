@@ -70,10 +70,13 @@ function observe({ name, count, shopping }) {
       () => {
         const start = performance.now()
         let feedback
+        const pendingFrames = []
+        let pendingStart
         const visible = (element) =>
           element?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
         function frame() {
-          const elapsed = performance.now() - start
+          const now = performance.now()
+          const elapsed = now - start
           const pending = [...document.querySelectorAll('button:disabled,[role=status]')].some(
             (el) =>
               ['Saving…', 'Updating stock…'].includes(el.textContent.trim()) &&
@@ -81,6 +84,11 @@ function observe({ name, count, shopping }) {
               el.getBoundingClientRect().top < innerHeight &&
               el.getBoundingClientRect().bottom > 0,
           )
+          if (pending) pendingStart ??= performance.timeOrigin + now
+          else if (pendingStart !== undefined) {
+            pendingFrames.push([pendingStart, performance.timeOrigin + now])
+            pendingStart = undefined
+          }
           const control = [...document.querySelectorAll('button[aria-label]')].find(
             (el) => el.ariaLabel === (shopping ? 'Bought ' : 'Restock ') + name && visible(el),
           )
@@ -101,6 +109,7 @@ function observe({ name, count, shopping }) {
           if (ready)
             return resolve({
               feedback,
+              pendingFrames,
               readyAt: performance.timeOrigin + performance.now(),
               confirmed: performance.now() - start,
             })
@@ -147,7 +156,12 @@ async function measure(page, button, expected, taps) {
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
   const timings = phases(spans, taps)
   const lastWrite = spans.findLast(([op]) => mutations.has(op))
-  result.afterWrite = result.readyAt - Number(process.env.PROFILE_START) - lastWrite[2]
+  const writeEnd = Number(process.env.PROFILE_START) + lastWrite[2]
+  result.afterWrite = result.readyAt - writeEnd
+  result.pendingAfterWrite = wall(
+    result.pendingFrames.map(([start, end]) => [Math.max(start, writeEnd), end]),
+  )
+  delete result.pendingFrames
   delete result.readyAt
   result.rows = spans.reduce((total, [, , , rows]) => total + (rows ?? 0), 0)
   const all = [...spans, ...requests]
