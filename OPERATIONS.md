@@ -24,6 +24,27 @@ sign in again.
 In staging, verify a resent confirmation, a password reset opened in a different browser,
 and receipt of the password-change notice.
 
+## Google sign-in
+
+1. Apply migrations through `20261228101000_pilot_signup.sql` before enabling the provider. Keep signup closed during setup. Google must be the only enabled OAuth provider. The database checks the session's OAuth method and a verified Google identity matching the account email. Review that check before adding other providers.
+2. Follow [Supabase's Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google). Configure consent and a separate Google Cloud **Web application** client per environment. Limit scopes to openid, email and profile. Add designated testers when using Google's testing mode. Register the app origin as an authorized JavaScript origin and the Supabase callback as Google's authorized redirect URI. In Supabase Auth set Site URL to the app origin and add the exact app callback to Redirect URLs.
+
+| Environment | Google redirects to Supabase | Supabase redirects to the app |
+|---|---|---|
+| Local | `http://127.0.0.1:54321/auth/v1/callback` | `http://127.0.0.1:3000/auth/google` |
+| Staging and production | `https://<project-ref>.supabase.co/auth/v1/callback` | `https://<app-host>/auth/google` |
+
+3. Use the actual callback shown by the matching Supabase project. Store the client ID and secret in its Google provider settings. For local credentials see [README](README.md#optional-google-sign-in). Keep secrets out of client variables and Git. Configure log redaction for auth query strings, invitation path tokens and cookies at the hosting layer.
+4. Before permitting restricted registration, populate `private.pilot_signup_emails` with approved lowercase addresses via the SQL editor. Enable **Authentication → Hooks → Before User Created** using `public.check_pilot_signup`. An empty list denies all new users while the hook is active. Keep email confirmation enabled. Test the hook for both methods independently of SMTP filtering. Removing a pilot address does not revoke an existing account. Leave the hook enabled until public signup has separate approval.
+5. Enable Google in Supabase. Set the server variable `GOOGLE_AUTH_ORIGIN` to the exact app origin without a trailing slash and redeploy. The app checks Supabase provider availability before offering or starting Google sign-in. Test staging first. Obtain separate owner approval before activating production.
+
+### Google acceptance and rollback
+
+- While signup is closed, verify existing linked users can sign in and new accounts are refused. During restricted signup, check an approved new Google account skips email confirmation, uses its Google name and reaches household setup. Check an unlisted address fails through both methods even with an invitation.
+- Sign in with Google using a verified password account's email. Compare user ID, profile name, membership, history and preferences before and after. Confirm password login still works. A different Google account must have no access to that household. Set a first password through Forgot Password for a Google-only user and verify both methods reach the same account.
+- On desktop, mobile and installed PWA check account choice, cancellation, retry, explicit invitation acceptance, shopping list returns, sign-out and rejected callback replay. Verify recovery alone cannot read household data. Record results with #31.
+- To roll back, clear `GOOGLE_AUTH_ORIGIN`, redeploy and disable Google in Supabase. Keep the signup policy, identities and migrations intact. Existing sessions can remain active until revoked. Users can use password recovery. Pause new registrations separately during an incident.
+
 ## Low-stock digest setup
 
 Apply the reminder migrations and deploy the `reminder-digests` Edge Function to each
@@ -57,7 +78,7 @@ and bounces. Provider acceptance records queuing at Resend.
 
 After a push to `develop` passes the release job, the staging job builds the tested
 commit on Vercel. Deployments run one at a time and skip superseded commits before
-upload and again before switching the staging URL. Pull requests, manual runs and other branches run checks only.
+upload and again before switching the staging URL. Pull requests and manual runs run checks only. A push to `main` runs the separate migration job below.
 
 - In GitHub Settings → Environments, restrict `staging` to the `develop` branch.
   Add `VERCEL_TOKEN` as an environment secret with the narrowest available access
@@ -76,6 +97,26 @@ upload and again before switching the staging URL. Pull requests, manual runs an
   dashboard for `grocery-staging` to promote the previous compatible deployment.
   Verify login and household access. Revert or fix the change on `develop` before
   resuming pushes. A rollback does not change the database.
+
+## Automatic production migrations
+
+A push to `main`, including a merged pull request, runs `migrate-production` after
+the release checks pass. The job targets Grocery (`tvdeowcypzjlmeflupgt`).
+It serializes runs, skips superseded commits, previews pending migrations with
+the locked CLI, applies them without updating Vault and checks the resulting
+migration history. It leaves Auth settings, Edge Functions and Vercel unchanged.
+
+Restrict the GitHub `production` environment to the `main` branch. Store a
+Supabase access token with access to Grocery as its `SUPABASE_ACCESS_TOKEN`
+environment secret. Rotate it before expiry. Review migration SQL and workflow
+changes before merging. Keep migrations compatible with the running app.
+Changes on `develop` deploy the staging app before the production database
+receives new migrations, so test schema-dependent changes against local Supabase.
+
+If a job fails, inspect the remote history and pending changes before retrying
+the failed job for the current main commit. Resolve drift explicitly. Use a
+forward migration to correct applied changes. Reverting app code leaves the
+database unchanged.
 
 ## Release runbook
 
@@ -111,7 +152,8 @@ invitation and recovery links, keys and household data out of the evidence.
 3. Follow the hosted email and digest setup above for each project. Verify sender
    DNS in Resend and use distinct credentials per service and environment. Set the
    Auth Site URL to the exact app origin and allow only that origin's invitation
-   (`/invitations/*`) and recovery (`/reset-password?token=*`) destinations.
+   (`/invitations/*`), recovery (`/reset-password?token=*`) and configured Google
+   (`/auth/google`) destinations.
    Enforce approved addresses for **all** staging SMTP delivery using a recipient
    filtering relay before Resend. Test rejection of a controlled unlisted address
    before enabling mail. Configure and test the digest allowlist independently.
@@ -157,9 +199,8 @@ invitation and recovery links, keys and household data out of the evidence.
   Otherwise rehearse a forward migration on staging. Recheck access and stock history
   before the owner resumes service.
 - After product blockers close, obtain owner sign-off on the exact staging-tested
-  SHA. In a fresh shell set `PROJECT_REF` to the separate production project,
-  verify it against the production record and repeat the preview and deployment
-  steps with signup closed. Enforce a
+  SHA. Verify the main migration job and production history before deploying
+  functions or publishing the production app. Keep signup closed. Enforce a
   pilot email allowlist at Auth signup and verify rejection outside the list.
   Record separate owner approval for the restricted pilot rollout before admitting
   either real household. Have both households register through the restricted flow.
@@ -169,3 +210,112 @@ invitation and recovery links, keys and household data out of the evidence.
   Record separate evidence from **two households** for signup, recovery, cross-device
   inventory, shopping and digests. Resolve blockers and obtain explicit owner approval
   before opening public signup and lifting pilot delivery restrictions.
+
+## Profile product saves and stock adjustments
+
+Run from the repo root with Docker and Chrome available, ports 3000 and 55320–55329 free and the dev server stopped. This replaces `.next`. The release script creates a disposable Supabase stack and removes it on exit. The profiler only accepts loopback endpoints. It never uses the linked project.
+
+```sh
+node --test scripts/profile/metrics.test.mjs
+PROFILE_SAVES=1 bash scripts/check-release.sh --webpack
+PROFILE_SAVES=1 PROFILE_PRODUCTS=1001 bash scripts/check-release.sh --webpack
+```
+
+This opt-in mode runs the benchmark instead of the integration suite. For a smoke test set `PROFILE_WARM=2` as well. Use the default 20 or more for comparisons. Each JSON line gives one flow. Every array contains the first observation, warm median and nearest-rank warm p95, in that order. Timings are milliseconds, fields ending in `Calls` count requests. Missing operations count as zero. Never retain a HAR, cookies, action payloads, query strings, screenshots or household data. The temporary server trace contains allowlisted operation labels and run-relative timing offsets and row counts only.
+
+### Measurement boundaries
+
+- Chrome starts at the first captured click. The first animation frame with a visible Saving or Updating message, or the result if it arrives first, approximates feedback. This measures a paint opportunity, not display hardware latency. The current stock message is shared across the page.
+- Confirmation requires the expected row name and final quantity, cleared pending state, closed dialog and an enabled Restock or Bought control. Three rapid clicks are one sample from first click through the final result. Each accepted tap must have a matching POST and write. Setup, opening forms, typing and waiting for the page to settle are outside the timing.
+- Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. With a Server Action redirect, Next fetches the destination internally during the POST. This registers as server `navigation` with no browser `get`.
+- `afterWrite` estimates time from the final mutation response trailers to the first usable frame. Chrome and Node use their high-resolution time origins on the same host. This includes any gap between the last visible Saving frame and the usable frame. `pendingAfterWrite` counts only intervals from a visible pending frame to the next sampled frame, clipped to start at the last write response. `rows` sums Product and Shopping list rows using PostgREST Content-Range, excluding HEAD counts. Each sample checks for one membership lookup and one complete list traversal per write, with no editor or history reads. The fixture starts with 10 or 1,001 Products and keeps every Product on the list.
+- The profiling-only Node preload times Next's middleware span (`proxy`, including the proxy claims check) and Supabase HTTP calls through response trailers. `beforeWrite` includes the proxy, action setup and session validation. `preflightSession` isolates the session RPC inside this window. Total session RPCs also include rendering. Mutation timings include transport and database work. `refresh` is the POST's remaining server render and streaming window after the mutation response, including data reads and framework overhead. It is an upper bound on render work. `backend` merges all Supabase calls across requests. Concurrent requests and nested stages must not be added together.
+- Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. The current action path has one pre-write session RPC per mutation. The profiler rejects ambiguous samples if it cannot isolate exactly one such call in each window. Revisit this guard if #60 changes that contract. No application instrumentation runs in a normal deployment.
+
+### Baseline for #59
+
+Measured 2026-12-28 on `bc05fd5` with Next.js 16.5.2 in production mode using Webpack, Node 26.13.0 and headless Chrome 159 on macOS arm64 at 1366 × 900. Chrome, Next and Docker Supabase ran on one machine over loopback with no throttling or simulated delays. Instrumentation and local disk overhead are included. Compare runs with the same build and fixture.
+
+The test starts with 10 Products. It adds 21, then runs the remaining flows with 31. Rename changes only the name. The stock form records a restock of one. The Inventory button applies one step per click. The Shopping list has **Bought** and no + button in this revision, so single and triple + there are unavailable. Bought measures confirming a purchase of one, with enough headroom to stay on the list throughout. Each row has one first submission and 20 warm submissions. The first is per flow in a shared process after authentication and page setup, not a cold deployment. The p95 is the 19th sorted warm observation.
+
+Staging routing was checked separately. An anonymous Inventory request to staging passed through `fra1` and `iad1` per [Vercel's region header](https://vercel.com/docs/headers/response-headers#x-vercel-id). The linked Supabase project reports `eu-west-1`. A US function calling Europe could amplify sequential work. Confirm the authenticated POST region before changing infrastructure. The linked database is marked production and no dedicated staging test account was available. No hosted writes were made. To compare staging, use an approved synthetic Household, the same sample sequence and Chrome frame checks, and correlate the POST and follow-up GET with hosting spans. Retain only operation labels, counts and durations. Never point the local admin fixture at a hosted database.
+
+**Click to UI, ms** (first / warm median / warm p95)
+
+| Flow | First feedback | Confirmed and usable |
+|---|---:|---:|
+| Add | 47 / 13.8 / 14.6 | 116.6 / 64.8 / 81.1 |
+| Rename | 14.4 / 13.4 / 14.1 | 81.7 / 64.3 / 80.7 |
+| Stock form | 14.5 / 13.9 / 15.1 | 67.2 / 65.5 / 96.2 |
+| Inventory + | 14.7 / 15.2 / 15.7 | 47.5 / 48.4 / 48.7 |
+| Inventory + ×3 | 14.1 / 14.7 / 15.7 | 81.4 / 66.4 / 82.5 |
+| Bought | 13.4 / 13.7 / 14.2 | 64.1 / 64.3 / 80.7 |
+
+**Warm median time, ms**. Proxy and session columns span all requests. The pre-write check is a subset of both total session time and time before the write.
+
+| Flow | Proxy | All sessions | Pre-write check | Before write | Write RPC | POST render + stream | GET server | POST/GET overlap |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Add | 2.3 | 13.2 | 6.3 | 12.3 | 5.3 | 30.7 | 34 | 25.8 |
+| Rename | 2.2 | 12.6 | 5.8 | 11.5 | 5.7 | 29.1 | 32.9 | 24.8 |
+| Stock form | 2.2 | 12.8 | 6.2 | 12.3 | 4.7 | 26.7 | 32.3 | 21.7 |
+| Inventory + | 0.8 | 6.3 | 3.2 | 8.2 | 3.6 | 19.4 | 0 | 0 |
+| Inventory + ×3 | 3.8 | 19.1 | 8.3 | 23.9 | 9.1 | 49.6 | 0 | 0 |
+| Bought | 2.2 | 13 | 5.9 | 11.2 | 4.8 | 28.5 | 34.1 | 24.3 |
+
+**Warm median request durations, ms**. Each column merges concurrent work within its own layer.
+
+| Flow | Browser POST | Browser GET | All browser fetches | Supabase HTTP | POST overlap removed |
+|---|---:|---:|---:|---:|---:|
+| Add | 48.6 | 34.7 | 56.9 | 41 | 0 |
+| Rename | 46 | 33.6 | 55.7 | 40.8 | 0 |
+| Stock form | 45.5 | 33 | 54.9 | 38.7 | 0 |
+| Inventory + | 31.7 | 0 | 31.7 | 20.9 | 0 |
+| Inventory + ×3 | 61.6 | 0 | 61.6 | 50.3 | 38.3 |
+| Bought | 45 | 34.9 | 54.9 | 39.7 | 0 |
+
+**Warm median call counts**. Session and mutation counts are HTTP requests to Supabase RPCs. Members and List count membership lookups and Shopping list reads respectively.
+
+| Flow | POST | GET | Proxy | Session | Write | Members | Products | Categories | List | Latest change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Add | 1 | 1 | 2 | 3 | 1 | 2 | 4 | 1 | 0 | 2 |
+| Rename | 1 | 1 | 2 | 3 | 1 | 2 | 5 | 1 | 0 | 2 |
+| Stock form | 1 | 1 | 2 | 3 | 1 | 2 | 3 | 0 | 1 | 2 |
+| Inventory + | 1 | 0 | 1 | 2 | 1 | 1 | 2 | 0 | 0 | 1 |
+| Inventory + ×3 | 3 | 0 | 3 | 6 | 3 | 3 | 6 | 0 | 0 | 3 |
+| Bought | 1 | 1 | 2 | 3 | 1 | 2 | 0 | 0 | 4 | 2 |
+
+### Save navigation results for #58
+
+The original action revalidated four paths and rendered the open form. The browser then requested the destination. Both renders checked membership, fetched header data and looked up the latest change. Add and edit read categories and the full Inventory in the POST, then the full Inventory again in the GET. Edit also read the selected Product. The large edit trace registered two browser GETs and three total list traversals. The stock form POST read the Product, history and Shopping list count before the GET loaded Inventory. Bought read the entire Shopping list twice.
+
+Successful saves now redirect with replacement history. The POST includes the destination render, with one pre-write session check and one session and membership verification for that render. All four invalidations remain. Stock taps and Undo continue to refresh in place. Both lists stop at a short batch under the configured 1,000-row API limit. An exact multiple still needs a final empty read.
+
+Comparison on the same local setup as #59, with 20 warm samples per flow. Small baseline timings come from #59. Large baseline timings use the same app at `4d127b6` with the larger fixture. Treat small timing differences as noise.
+
+| Start | Flow | Browser requests | Reads | Rows | Before (ms) | After (ms) | After write (ms) | Pending (ms) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 10 | Add | 2 → 1 | 4 → 1 | 43 → 21.5 | 64.8 / 81.1 | 51.5 / 65.4 | 32.8 | 32.7 |
+| 10 | Rename | 2 → 1 | 5 → 1 | 63 → 31 | 64.3 / 80.7 | 53.7 / 64.7 | 35.7 | 35.3 |
+| 10 | Stock form | 2 → 1 | 4 → 1 | 32 → 31 | 65.5 / 96.2 | 57.6 / 65 | 39.3 | 39.2 |
+| 10 | Inventory + | 1 → 1 | 2 → 1 | 31 → 31 | 48.4 / 48.7 | 48.4 / 49.2 | 31.2 | 30.7 |
+| 10 | Inventory + ×3 | 3 → 3 | 6 → 3 | 93 → 93 | 66.4 / 82.5 | 65.5 / 66.6 | 26.1 | 25.7 |
+| 10 | Bought | 2 → 1 | 4 → 1 | 62 → 31 | 64.3 / 80.7 | 47.7 / 50.7 | 30.5 | 30.4 |
+| 1001 | Add | 2 → 1 | 6 → 2 | 2025 → 1012.5 | 200.2 / 222.4 | 181.4 / 188.8 | 178.4 → 164.7 | 162.8 |
+| 1001 | Rename | 3 → 1 | 10 → 2 | 3067 → 1022 | 189.4 / 205.6 | 178.6 / 185.6 | 172.4 → 159.9 | 157.9 |
+| 1001 | Stock form | 2 → 1 | 5 → 2 | 1023 → 1022 | 269.6 / 289.4 | 252.8 / 268.8 | 251.6 → 234.7 | 232.9 |
+| 1001 | Inventory + | 1 → 1 | 3 → 2 | 1022 → 1022 | 147.3 / 160.7 | 142.5 / 163.7 | 89.9 → 87 | 84.1 |
+| 1001 | Inventory + ×3 | 3 → 3 | 9 → 6 | 3066 → 3066 | 172.8 / 187.1 | 167.2 / 183.5 | 88.5 → 86.3 | 83.6 |
+| 1001 | Bought | 2 → 1 | 6 → 2 | 2044 → 1022 | 118 / 130.7 | 113.4 / 117.4 | 101 → 96 | 95 |
+
+Browser counts include POSTs and GETs. Read counts combine Products and Shopping list requests, including empty batches and the stock form's HEAD count. Baseline rows follow from the observed traversals and fixture size. After rows come from response headers. Add shows the warm median as the fixture grows. Other flows have 31 or 1,022 Products. Time columns show warm median / p95 in milliseconds from click to usable UI. After write shows median time from write response to usable UI. Only the larger fixture has a before measurement for that interval. Pending shows the final build’s median visible Saving or Updating time after the last write.
+
+For small forms the target was below 55 ms median and below 65 ms p95. Rename and Bought met both. Add missed p95 by 0.4 ms. The stock form missed the median by 2.6 ms and reached exactly 65 ms at p95. The large single tap's p95 increased by 3 ms.
+
+In the final form traces the internal destination GET took 26.9–29.8 ms at the median on the small fixture and 40.9–43.1 ms on the large fixture. It ran entirely within the POST's respective 28.4–31.4 ms and 42.8–44.3 ms post-write windows. The remaining large Inventory delay extends well beyond the server response. The whole list still reaches the browser, and the frame observer itself scans the page. A client rendering profile would help separate those costs.
+
+### Remaining targets
+
+- **#60 — Before the write.** The single tap's session RPC takes 3.2 ms of 8.2 ms before the write. The write takes 3.6 ms. A burst makes three pre-write checks and three more during rendering. The first target is a 25% reduction in median pre-write time with no p95 regression in confirmation. Keep authorization checks intact. Measure authenticated staging round trips and database execution separately before attributing cost to placement or locks.
+- **#61 — Per-Product feedback.** Three rapid taps take 66.4 ms at the median and 82.5 ms at p95 to confirm. Their three server responses overlap by 38.3 ms in aggregate (sum of POST durations less their union). The 49.6 ms render and stream window overlaps later writes. Despite a fast shared message, the row itself has no pending indicator. Target row-specific feedback by the next paint for each accepted tap, p95 within 33 ms at 60 Hz with the response held open. Keep final confirmed stock and history authoritative. Target a warm p95 under 75 ms for burst confirmation after the other improvements.
+
+Use these as local comparison targets. The sample size is small and the server already handled setup requests. The browser and app measurements cannot isolate database CPU or lock waits. Collect multiple runs before treating small differences as improvements.

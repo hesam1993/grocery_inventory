@@ -1,0 +1,82 @@
+export function summarize([first, ...warm]) {
+  if (!warm.length) throw Error('Need at least one warm observation')
+  warm.sort((a, b) => a - b)
+  const middle = Math.floor(warm.length / 2)
+  return [
+    first,
+    warm.length % 2 ? warm[middle] : (warm[middle - 1] + warm[middle]) / 2,
+    warm[Math.ceil(warm.length * 0.95) - 1],
+  ].map((n) => Number(n.toFixed(1)))
+}
+
+export function wall(intervals) {
+  let total = 0,
+    end = 0
+  for (const [start, stop] of intervals.toSorted((a, b) => a[0] - b[0])) {
+    total += Math.max(0, stop - Math.max(end, start))
+    end = Math.max(end, stop)
+  }
+  return total
+}
+
+export const mutations = new Set([
+  'create_product_with_stock',
+  'edit_product_with_stock',
+  'record_stock_movement',
+])
+
+export function intervals(spans, op) {
+  return spans.filter(([name]) => name === op).map(([, start, end]) => [start, end])
+}
+
+export function phases(spans, taps) {
+  const actions = intervals(spans, 'action')
+  const navigation = intervals(spans, 'navigation')
+  const sessions = intervals(spans, 'household_session_is_valid')
+  const writes = spans.filter(([name]) => mutations.has(name))
+  if (writes.length !== taps || actions.length !== taps) throw Error('missing acknowledgment')
+  const before = [],
+    refresh = [],
+    checks = []
+  // The tap queue serializes writes, but earlier responses can keep streaming.
+  // Match by start order, never by the order in which the streams finish.
+  actions.sort(([a], [b]) => a - b)
+  writes.sort((a, b) => a[1] - b[1])
+  for (const [i, [a, b]] of actions.entries()) {
+    const [, start, end] = writes[i]
+    if (start < a || end > b) throw Error('incomplete action')
+    before.push([a, start])
+    refresh.push([end, b])
+    // This revision checks the session once before each mutation. Never assign
+    // an overlapping render's check to a write when the timing is ambiguous.
+    const candidates = sessions.filter(([s, e]) => s >= a && e <= start)
+    if (candidates.length !== 1 || checks.includes(candidates[0])) throw Error('ambiguous session')
+    checks.push(candidates[0])
+  }
+  return {
+    beforeWrite: wall(before),
+    preflightSession: wall(checks),
+    preflightSessionCalls: checks.length,
+    refresh: wall(refresh),
+    concurrentActions: actions.reduce((sum, [a, b]) => sum + b - a, 0) - wall(actions),
+    overlap: wall(actions) + wall(navigation) - wall([...actions, ...navigation]),
+    backend: wall(
+      spans
+        .filter(([op]) => !['proxy', 'navigation', 'action'].includes(op))
+        .map(([, a, b]) => [a, b]),
+    ),
+  }
+}
+
+// Check each sample so a duplicate render can't hide below the median.
+export function checkReads(sample, products, taps, shopping) {
+  if (sample.membersCalls !== taps || sample.categoriesCalls || sample.stock_historyCalls) {
+    throw Error('unexpected form render')
+  }
+  const reads = shopping ? sample.shopping_listCalls : sample.productsCalls
+  const otherReads = shopping ? sample.productsCalls : sample.shopping_listCalls
+  if (otherReads) throw Error('unexpected list reads')
+  if (reads !== taps * (Math.floor(products / 1000) + 1) || sample.rows !== products * taps) {
+    throw Error('unexpected list reads')
+  }
+}

@@ -1,0 +1,81 @@
+// Loaded only by the disposable benchmark's next start process.
+import { subscribe } from 'node:diagnostics_channel'
+import { appendFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { mutations } from './metrics.mjs'
+
+const { trace } = createRequire(import.meta.url)('next/dist/compiled/@opentelemetry/api')
+const file = process.env.PROFILE_FILE
+const origin = process.env.SUPABASE_TEST_URL
+if (!file || new URL(origin).hostname !== '127.0.0.1') throw Error('Local profiling only')
+
+// Shared local clock for the browser frame and the last write response.
+const offset = performance.timeOrigin - Number(process.env.PROFILE_START)
+function begin(name, call) {
+  const start = offset + performance.now()
+  return () =>
+    appendFileSync(
+      file,
+      JSON.stringify([name, start, offset + performance.now(), call?.rows]) + '\n',
+    )
+}
+
+subscribe('http.server.request.start', ({ request, response }) => {
+  if (!/^\/(inventory|shopping-list)(\?|$)/.test(request.url)) return
+  response.once('finish', begin(request.method === 'POST' ? 'action' : 'navigation'))
+})
+
+// Consume only Next's fixed operation type. Span names may include full URLs.
+const tracer = {
+  startSpan(_name, options) {
+    const span = trace.wrapSpanContext({
+      traceId: '0'.repeat(32),
+      spanId: '0'.repeat(16),
+      traceFlags: 0,
+    })
+    const type = options?.attributes?.['next.span_type']
+    if (type === 'Middleware.execute') span.end = begin('proxy')
+    return span
+  },
+  startActiveSpan(name, options, ...args) {
+    return args.at(-1)(this.startSpan(name, options))
+  },
+}
+trace.setGlobalTracerProvider({ getTracer: () => tracer })
+
+const calls = new WeakMap()
+const operations = new Set([
+  'household_session_is_valid',
+  ...mutations,
+  'latest_pantry_action',
+  'products',
+  'members',
+  'shopping_list',
+  'categories',
+  'stock_history',
+  'list_household_members',
+  'reminder_settings',
+])
+subscribe('undici:request:create', ({ request }) => {
+  if (request.origin !== origin) return
+  const path = request.path.split('?')[0]
+  const rpc = path.split('/').at(-1)
+  const name = operations.has(rpc) ? rpc : path.startsWith('/auth/') ? 'auth' : 'read'
+  const call = { name }
+  call.end = begin(name, call)
+  calls.set(request, call)
+})
+subscribe('undici:request:headers', ({ request, response }) => {
+  const call = calls.get(request)
+  if (request.method === 'HEAD' || !call || !['products', 'shopping_list'].includes(call.name))
+    return
+  const headers = response.headers
+  for (let i = 0; i < headers.length; i += 2) {
+    if (headers[i].toString().toLowerCase() !== 'content-range') continue
+    const range = /^(\d+)-(\d+)\//.exec(headers[i + 1].toString())
+    call.rows = range ? Number(range[2]) - Number(range[1]) + 1 : 0
+  }
+})
+subscribe('undici:request:trailers', ({ request }) => {
+  calls.get(request)?.end()
+})

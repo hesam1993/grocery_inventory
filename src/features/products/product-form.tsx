@@ -38,7 +38,7 @@ export function ProductForm({
   const [product] = useState(currentProduct)
   const [categories] = useState(currentCategories)
   const unavailable = currentProduct === null || currentCategories === null
-  const { action, result, pending, retry } = useProductSubmission(saveProduct, '/inventory')
+  const { action, result, pending, retry } = useProductSubmission(saveProduct)
   const review = result.status === 'review'
   const [name, setName] = useState(product?.name ?? '')
   const [category, setCategory] = useState(product?.category_id.toString() ?? '')

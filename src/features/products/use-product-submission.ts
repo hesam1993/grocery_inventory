@@ -1,15 +1,11 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { unstable_rethrow } from 'next/navigation'
 import { useActionState, useRef } from 'react'
 
 import type { ProductActionResult } from './actions'
 
-export function useProductSubmission(
-  save: (data: FormData) => Promise<ProductActionResult>,
-  destination: string,
-) {
-  const router = useRouter()
+export function useProductSubmission(save: (data: FormData) => Promise<ProductActionResult>) {
   const request = useRef<FormData | null>(null)
   const submitting = useRef(false)
   const [result, dispatch, pending] = useActionState(
@@ -17,7 +13,8 @@ export function useProductSubmission(
       let result: ProductActionResult
       try {
         result = await save(data)
-      } catch {
+      } catch (error) {
+        unstable_rethrow(error)
         result = {
           status: 'unconfirmed',
           message: 'We could not confirm the save. Retry to check the same request.',
@@ -27,14 +24,7 @@ export function useProductSubmission(
       if (result.status !== 'unconfirmed' && result.status !== 'session-expired') {
         request.current = null
       }
-      if (result.status === 'saved') {
-        const id = result.productId
-        router.replace(id ? `${destination}?saved=${id}#product-${id}` : destination, {
-          scroll: destination !== '/shopping-list',
-        })
-      } else {
-        submitting.current = false
-      }
+      submitting.current = false
       return result
     },
     { status: 'idle' },
@@ -52,5 +42,5 @@ export function useProductSubmission(
   }
 
   const retry = result.status === 'unconfirmed' || result.status === 'session-expired'
-  return { action, result, retry, pending: pending || result.status === 'saved' }
+  return { action, result, retry, pending }
 }

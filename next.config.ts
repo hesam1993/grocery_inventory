@@ -1,7 +1,13 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Auth URLs can contain callback codes and invitation tokens.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/(auth|invitations|login|register|resend-confirmation|reset-password)(?:[/?]|$)/],
+    },
+    serverFunctions: false,
+  },
   experimental: {
     agentFeedback: true,
   },

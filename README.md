@@ -39,6 +39,12 @@ Copy [`.env.example`](.env.example) to `.env.local` if it doesn’t already exis
 
 Keep the secret key server-side. Run `npm run dev` and open [localhost:3000](http://localhost:3000). Use the Mailpit URL from `npx supabase status` to read local account emails.
 
+### Optional Google sign-in
+
+Leave `GOOGLE_AUTH_ORIGIN` empty for password-only development. To test Google, create a local web client using the [Google setup and rollout guide](OPERATIONS.md#google-sign-in). Export `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` to the Supabase CLI, enable `auth.external.google.enabled` in your local `supabase/config.jsonc` and restart the local stack. Keep the checked-in default disabled. Set `GOOGLE_AUTH_ORIGIN=http://127.0.0.1:3000` in `.env.local` and restart Next.js. Use that exact origin throughout the flow so the browser sends the PKCE cookie.
+
+The release script uses placeholder Google credentials and stops before contacting Google. Complete the real-account checks in staging.
+
 ## Checks
 
 ```sh
@@ -58,6 +64,8 @@ CHECK_CHROME=1 bash scripts/check-release.sh
 ```
 
 The [release script](scripts/check-release.sh) applies migrations to a disposable Supabase project and removes it on exit. It replaces `.next`, so rebuild before using `npm start` with your usual database. Pass `--webpack` to the script to troubleshoot build issues.
+
+See [Profile product saves and stock adjustments](OPERATIONS.md#profile-product-saves-and-stock-adjustments) for the repeatable Chrome benchmark and timing baseline.
 
 ## Deployment
 

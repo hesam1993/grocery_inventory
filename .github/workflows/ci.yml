@@ -81,3 +81,53 @@ jobs:
             '.targets.production | .id == $id and .meta.ciCommit == env.GITHUB_SHA'
           curl --fail --silent --show-error --retry 3 --max-time 20 \
             https://grocery-staging-pied.vercel.app/login | grep -F 'Sign in' > /dev/null
+
+  migrate-production:
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: grocery-production-migrations
+      queue: max
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked Supabase CLI
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Preview, apply and verify Grocery migrations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          : "${SUPABASE_ACCESS_TOKEN:?Set SUPABASE_ACCESS_TOKEN in the production environment}"
+          project=tvdeowcypzjlmeflupgt
+          cli=./node_modules/.bin/supabase
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Skipping superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+
+          plan=$("$cli" db push --remote="$project" --skip-vault --dry-run --output-format json)
+          jq -e --arg ref "$project" '
+            .target.project_ref == $ref and .dryRun == true and
+            (.migrations | type == "array") and (.upToDate | type == "boolean")
+          ' <<< "$plan" > /dev/null
+          jq -r '.message, (.migrations[] | tostring)' <<< "$plan"
+          if jq -e '.upToDate == false' <<< "$plan" > /dev/null; then
+            "$cli" db push --remote="$project" --skip-vault --yes
+          fi
+
+          "$cli" migration list --remote="$project" --output-format json |
+            jq -e --arg ref "$project" '
+              .target.project_ref == $ref and (.migrations | length > 0) and
+              all(.migrations[]; .local != null and .local == .remote)
+            '

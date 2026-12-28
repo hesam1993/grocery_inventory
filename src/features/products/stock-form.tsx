@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 import { PantryDialog } from '../households/components/pantry-dialog'
 import { changeStock } from './actions'
@@ -26,14 +26,25 @@ export function StockForm({
   const router = useRouter()
   const restockOnly = !!purchase
 
-  const { action, result, pending, retry } = useProductSubmission(
-    changeStock,
-    restockOnly ? '/shopping-list' : '/inventory',
-  )
+  const { action, result, pending, retry } = useProductSubmission(changeStock)
   const [movement, setMovement] = useState(restockOnly ? 'restock' : 'consume')
   const [amount, setAmount] = useState(purchase?.suggested ?? '')
   const [basis, setBasis] = useState({ unit, version })
   const review = result.status === 'review'
+
+  // Server Action redirects lack router.replace's scroll:false option. Restore
+  // the list after Next has handled scrolling in the navigation commit.
+  useLayoutEffect(() => {
+    if (!restockOnly || !pending) return
+    const top = window.scrollY
+    return () => {
+      queueMicrotask(() => {
+        if (location.pathname === '/shopping-list' && !location.search) {
+          window.scrollTo({ top, behavior: 'instant' })
+        }
+      })
+    }
+  }, [restockOnly, pending])
 
   function dismiss() {
     if (!pending) router.replace('/shopping-list', { scroll: false })
@@ -49,7 +60,10 @@ export function StockForm({
         <input type="hidden" name="unit" value={basis.unit} />
         {!purchase && <input type="hidden" name="version" value={basis.version} />}
         {restockOnly ? (
-          <input type="hidden" name="movement" value="restock" />
+          <>
+            <input type="hidden" name="purchase" value="1" />
+            <input type="hidden" name="movement" value="restock" />
+          </>
         ) : (
           <div className="grid gap-1">
             <label htmlFor="stock-movement">Movement</label>
