@@ -78,7 +78,7 @@ and bounces. Provider acceptance records queuing at Resend.
 
 After a push to `develop` passes the release job, the staging job builds the tested
 commit on Vercel. Deployments run one at a time and skip superseded commits before
-upload and again before switching the staging URL. Pull requests, manual runs and other branches run checks only.
+upload and again before switching the staging URL. Pull requests and manual runs run checks only. A push to `main` runs the separate migration job below.
 
 - In GitHub Settings → Environments, restrict `staging` to the `develop` branch.
   Add `VERCEL_TOKEN` as an environment secret with the narrowest available access
@@ -97,6 +97,26 @@ upload and again before switching the staging URL. Pull requests, manual runs an
   dashboard for `grocery-staging` to promote the previous compatible deployment.
   Verify login and household access. Revert or fix the change on `develop` before
   resuming pushes. A rollback does not change the database.
+
+## Automatic production migrations
+
+A push to `main`, including a merged pull request, runs `migrate-production` after
+the release checks pass. The job targets Grocery (`tvdeowcypzjlmeflupgt`).
+It serializes runs, skips superseded commits, previews pending migrations with
+the locked CLI, applies them without updating Vault and checks the resulting
+migration history. It leaves Auth settings, Edge Functions and Vercel unchanged.
+
+Restrict the GitHub `production` environment to the `main` branch. Store a
+Supabase access token with access to Grocery as its `SUPABASE_ACCESS_TOKEN`
+environment secret. Rotate it before expiry. Review migration SQL and workflow
+changes before merging. Keep migrations compatible with the running app.
+Changes on `develop` deploy the staging app before the production database
+receives new migrations, so test schema-dependent changes against local Supabase.
+
+If a job fails, inspect the remote history and pending changes before retrying
+the failed job for the current main commit. Resolve drift explicitly. Use a
+forward migration to correct applied changes. Reverting app code leaves the
+database unchanged.
 
 ## Release runbook
 
@@ -179,9 +199,8 @@ invitation and recovery links, keys and household data out of the evidence.
   Otherwise rehearse a forward migration on staging. Recheck access and stock history
   before the owner resumes service.
 - After product blockers close, obtain owner sign-off on the exact staging-tested
-  SHA. In a fresh shell set `PROJECT_REF` to the separate production project,
-  verify it against the production record and repeat the preview and deployment
-  steps with signup closed. Enforce a
+  SHA. Verify the main migration job and production history before deploying
+  functions or publishing the production app. Keep signup closed. Enforce a
   pilot email allowlist at Auth signup and verify rejection outside the list.
   Record separate owner approval for the restricted pilot rollout before admitting
   either real household. Have both households register through the restricted flow.
