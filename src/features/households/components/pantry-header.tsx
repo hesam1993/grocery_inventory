@@ -74,6 +74,7 @@ async function PantryHeader({
   return (
     <VerifiedBar section={section} total={total}>
       <HouseholdDialog
+        key={access.scope}
         name={name}
         trigger={
           <>

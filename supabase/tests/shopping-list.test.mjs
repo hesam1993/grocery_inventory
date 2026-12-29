@@ -614,6 +614,55 @@ test(
   },
 )
 
+test('pantry navigation marks a destination before its shell arrives', chromeOnly, async (t) => {
+  const { page } = await pantryBrowser(t)
+  const release = Promise.withResolvers()
+  await page.route('**/activity*', async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  await page.goto(app + '/inventory')
+  const link = page.locator('header a[href="/activity"]')
+  await link.click()
+  try {
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.querySelector('header a[href="/activity"]'))
+          .textDecorationStyle === 'dotted',
+      null,
+      { timeout: 3000 },
+    )
+  } finally {
+    release.resolve()
+  }
+  await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor()
+  assert.equal(await link.getAttribute('aria-current'), 'page')
+})
+
+test(
+  'pantry navigation restores a private settings draft only after rechecking access',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t, true)
+    const gate = await pantryResponseGate(t)
+    await page.goto(gate.origin + '/inventory', { waitUntil: 'networkidle' })
+    const opener = page.getByRole('button', { name: /Household settings/ })
+    await opener.click()
+    const name = page.getByRole('dialog').getByLabel('Household name')
+    await name.fill('Unsubmitted name')
+    gate.pause('/household-access')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.getByText('Checking household access…').waitFor()
+    assert.equal(await page.getByRole('banner').count(), 0)
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    await gate.release()
+    await name.waitFor({ timeout: 4000 })
+    assert.equal(await name.inputValue(), 'Unsubmitted name')
+    await page.keyboard.press('Escape')
+    assert.ok(await opener.evaluate((el) => document.activeElement === el))
+  },
+)
+
 test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
   const { page, owner, houseId } = await pantryBrowser(t)
   await page.goto(new URL('/inventory', app).href)

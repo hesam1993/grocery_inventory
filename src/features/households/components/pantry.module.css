@@ -240,7 +240,8 @@ body:has(.pantry),
   opacity: 0.6;
 }
 
-.inner a[aria-busy='true'] {
+.inner a[aria-busy='true'],
+.inner a:has([aria-busy='true']) {
   background: #def0da;
   text-decoration: underline dotted;
   text-underline-offset: 6px;

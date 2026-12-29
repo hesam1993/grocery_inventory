@@ -1,7 +1,7 @@
 'use client'
 
 import { ShoppingBasket } from 'lucide-react'
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { HouseholdVisible, RecheckOnArrival } from './household-view'
@@ -9,7 +9,8 @@ import type { PantrySection } from './pantry-header'
 import styles from './pantry.module.css'
 
 type Bar =
-  { current: PantrySection; total: number | null; controls: ReactNode } | { pending: PantrySection }
+  | { current: PantrySection; total: number | null; visible: boolean; controls: ReactNode }
+  | { pending: PantrySection }
 
 const SetBar = createContext<(bar: Bar | null) => void>(() => {})
 const Started = createContext(false)
@@ -42,14 +43,13 @@ export function VerifiedBar({
   const setBar = useContext(SetBar)
   const visible = useContext(HouseholdVisible)
   useLayoutEffect(() => {
-    if (!visible) return
-    setBar({ current: section, total, controls: children })
+    setBar({ current: section, total, visible, controls: children })
     return () => setBar(null)
   }, [setBar, section, total, children, visible])
 
   // Direct documents include real links even before JavaScript is available.
   return started || !visible ? null : (
-    <Navigation bar={{ current: section, total, controls: children }} />
+    <Navigation bar={{ current: section, total, visible, controls: children }} />
   )
 }
 
@@ -80,6 +80,12 @@ export function LoadingBar({ section, children }: { section: PantrySection; chil
   return started ? null : children
 }
 
+// Link knows about the click even before Next can render the loading boundary.
+function PendingHint() {
+  const { pending } = useLinkStatus()
+  return pending ? <span hidden aria-busy="true" /> : null
+}
+
 function Navigation({ bar }: { bar: Bar }) {
   const total = 'total' in bar ? bar.total : null
   function state(section: PantrySection) {
@@ -89,16 +95,21 @@ function Navigation({ bar }: { bar: Bar }) {
     }
   }
 
+  // Keep the draft mounted during verification. The visibility context also
+  // closes the native modal, which otherwise escapes a hidden ancestor.
+  const visible = !('visible' in bar) || bar.visible
   return (
-    <header className={`${styles.pantry} ${styles.bar}`}>
+    <header hidden={!visible} className={`${styles.pantry} ${styles.bar}`}>
       <div className={styles.inner}>
         <Link href="/" className={styles.brand} {...state('dashboard')}>
           <ShoppingBasket size={34} strokeWidth={2.4} aria-hidden />
           My Pantry
+          <PendingHint />
         </Link>
         <nav aria-label="Household">
           <Link href="/inventory" {...state('inventory')}>
             Inventory
+            <PendingHint />
           </Link>
           <Link
             href="/shopping-list"
@@ -108,12 +119,18 @@ function Navigation({ bar }: { bar: Bar }) {
             }
           >
             Shopping list <span>{total ?? '–'}</span>
+            <PendingHint />
           </Link>
           <Link href="/activity" {...state('activity')}>
             Activity
+            <PendingHint />
           </Link>
         </nav>
-        {'controls' in bar ? bar.controls : <div aria-hidden className={styles.pendingHouse} />}
+        {'controls' in bar ? (
+          <HouseholdVisible value={visible}>{bar.controls}</HouseholdVisible>
+        ) : (
+          <div aria-hidden className={styles.pendingHouse} />
+        )}
       </div>
     </header>
   )
