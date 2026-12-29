@@ -172,6 +172,8 @@ export function ProductList({
           layout={layout}
           products={visible}
           archived={archived}
+          projected={steps.projected}
+          paused={!!steps.retry}
           onStep={
             stockContext && !steps.retry
               ? (product, movement) => steps.tap(stockContext, product, movement)
@@ -234,8 +236,12 @@ function InventoryRows({
   products,
   archived,
   layout,
+  projected,
+  paused,
   onStep,
 }: {
+  projected: (product: Product) => string | undefined
+  paused: boolean
   onStep?: (product: Product, movement: StepMovement) => void
   products: Product[]
   archived: boolean
@@ -243,66 +249,73 @@ function InventoryRows({
 }) {
   return (
     <ul className={archived ? layout : layout + ' ' + styles.inventory}>
-      {products.map((product) => (
-        <li key={product.id} id={`product-${product.id}`} tabIndex={-1}>
-          <ProductSummary
-            name={product.name}
-            status={product.status}
-            dialogHref={archived ? undefined : `/inventory?edit=${product.id}`}
-          >
-            {product.category}
-          </ProductSummary>
-          <div className={styles.quantity}>
-            {!archived && (
-              <button
-                type="button"
-                aria-label={`Consume ${product.name}`}
-                disabled={!onStep || Number(product.quantity) === 0}
-                onClick={() => onStep?.(product, 'consume')}
-              >
-                <Minus size={17} aria-hidden />
-              </button>
-            )}
-            <span>
-              {product.quantity} {product.unit}
-            </span>
-            {!archived && (
-              <button
-                type="button"
-                aria-label={`Restock ${product.name}`}
-                disabled={!onStep}
-                onClick={() => onStep?.(product, 'restock')}
-              >
-                <Plus size={17} aria-hidden />
-              </button>
-            )}
-          </div>
-          <Link
-            href={`/inventory?stock=${product.id}`}
-            aria-label={
-              archived
-                ? `View archived product ${product.name}`
-                : `Manage stock for ${product.name}`
-            }
-            className={styles.stock}
-          >
-            <History size={17} aria-hidden />
-            <span>{archived ? 'View' : 'Stock'}</span>
-          </Link>
-          {!archived && (
-            <Link
-              href={`/inventory?edit=${product.id}`}
-              replace
-              scroll={false}
-              aria-haspopup="dialog"
-              aria-label={`Edit ${product.name}`}
-              className={styles.edit}
+      {products.map((product) => {
+        const estimate = projected(product)
+        return (
+          <li key={product.id} id={`product-${product.id}`} tabIndex={-1}>
+            <ProductSummary
+              name={product.name}
+              status={product.status}
+              dialogHref={archived ? undefined : `/inventory?edit=${product.id}`}
             >
-              <Pencil size={18} aria-hidden />
+              {product.category}
+              <span className={styles.pending} role="status" aria-label={product.name}>
+                {estimate !== undefined &&
+                  (paused ? 'Unconfirmed' : `Pending ${estimate} ${product.unit}`)}
+              </span>
+            </ProductSummary>
+            <div className={styles.quantity}>
+              {!archived && (
+                <button
+                  type="button"
+                  aria-label={`Consume ${product.name}`}
+                  disabled={!onStep || Number(estimate ?? product.quantity) === 0}
+                  onClick={() => onStep?.(product, 'consume')}
+                >
+                  <Minus size={17} aria-hidden />
+                </button>
+              )}
+              <span>
+                {product.quantity} {product.unit}
+              </span>
+              {!archived && (
+                <button
+                  type="button"
+                  aria-label={`Restock ${product.name}`}
+                  disabled={!onStep}
+                  onClick={() => onStep?.(product, 'restock')}
+                >
+                  <Plus size={17} aria-hidden />
+                </button>
+              )}
+            </div>
+            <Link
+              href={`/inventory?stock=${product.id}`}
+              aria-label={
+                archived
+                  ? `View archived product ${product.name}`
+                  : `Manage stock for ${product.name}`
+              }
+              className={styles.stock}
+            >
+              <History size={17} aria-hidden />
+              <span>{archived ? 'View' : 'Stock'}</span>
             </Link>
-          )}
-        </li>
-      ))}
+            {!archived && (
+              <Link
+                href={`/inventory?edit=${product.id}`}
+                replace
+                scroll={false}
+                aria-haspopup="dialog"
+                aria-label={`Edit ${product.name}`}
+                className={styles.edit}
+              >
+                <Pencil size={18} aria-hidden />
+              </Link>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }

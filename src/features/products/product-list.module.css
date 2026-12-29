@@ -555,3 +555,11 @@
 .notice button:disabled {
   opacity: 0.5;
 }
+
+.details .pending:not(:empty) {
+  display: block;
+  color: #885006;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

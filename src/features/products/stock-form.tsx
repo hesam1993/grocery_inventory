@@ -140,6 +140,9 @@ export function StockForm({
       <p className="mb-4">
         In stock: {purchase.quantity} {unit}
       </p>
+      <p role="status" className="font-semibold text-amber-900 wrap-anywhere">
+        {pending && `Pending +${amount.trim()} ${basis.unit}`}
+      </p>
       {form}
     </PantryDialog>
   )
