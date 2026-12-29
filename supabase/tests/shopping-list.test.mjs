@@ -353,49 +353,63 @@ async function signInBrowser(page, member) {
   )
 }
 
+async function pantryResponseGate(t) {
+  const { createServer, request } = await import('node:http')
+  let hold
+  // Forward real Next responses. For documents, send the public shell first.
+  // For links, let Next use its prefetched shell while the dynamic fetch waits.
+  const proxy = createServer((req, res) => {
+    const headers = { ...req.headers, 'accept-encoding': 'identity' }
+    const upstream = request(app, { path: req.url, headers }, async (response) => {
+      res.writeHead(response.statusCode, response.headers)
+      const gate = hold
+      if (!gate || req.headers['next-router-prefetch'] || req.url.split('?')[0] !== gate.path)
+        return response.pipe(res)
+      gate.paused.resolve()
+      if (req.headers.accept?.includes('text/html')) {
+        response.setEncoding('utf8')
+        let html = ''
+        for await (const chunk of response) html += chunk
+        const footer = html.indexOf('</footer>')
+        if (footer < 0) return res.end(html)
+        const end = footer + '</footer>'.length
+        res.write(html.slice(0, end))
+        await gate.promise
+        res.end(html.slice(end))
+      } else {
+        await gate.promise
+        response.pipe(res)
+      }
+    })
+    upstream.on('error', () => res.destroy())
+    req.pipe(upstream)
+  })
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    hold?.resolve()
+    proxy.close()
+    proxy.closeAllConnections()
+  })
+  return {
+    origin: 'http://127.0.0.1:' + proxy.address().port,
+    pause(path) {
+      hold = { path, paused: Promise.withResolvers(), ...Promise.withResolvers() }
+    },
+    async release() {
+      await hold.paused.promise
+      hold.resolve()
+      hold = null
+    },
+  }
+}
+
 test(
   'pantry loading stays public and accessible until each destination is ready',
   { ...chromeOnly, timeout: 90000 },
   async (t) => {
     const { page, owner, houseId } = await pantryBrowser(t)
     await add(owner, houseId, 'Private beans', 'Pantry', { p_opening_quantity: '1' })
-    const { createServer, request } = await import('node:http')
-    let hold
-    // Forward real Next responses. For documents, send the public shell first.
-    // For links, let Next use its prefetched shell while the dynamic fetch waits.
-    const proxy = createServer((req, res) => {
-      const headers = { ...req.headers, 'accept-encoding': 'identity' }
-      const upstream = request(app, { path: req.url, headers }, async (response) => {
-        res.writeHead(response.statusCode, response.headers)
-        const gate = hold
-        if (!gate || req.headers['next-router-prefetch'] || req.url.split('?')[0] !== gate.path)
-          return response.pipe(res)
-        gate.paused.resolve()
-        if (req.headers.accept?.includes('text/html')) {
-          response.setEncoding('utf8')
-          let html = ''
-          for await (const chunk of response) html += chunk
-          const footer = html.indexOf('</footer>')
-          if (footer < 0) return res.end(html)
-          const end = footer + '</footer>'.length
-          res.write(html.slice(0, end))
-          await gate.promise
-          res.end(html.slice(end))
-        } else {
-          await gate.promise
-          response.pipe(res)
-        }
-      })
-      upstream.on('error', () => res.destroy())
-      req.pipe(upstream)
-    })
-    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
-    t.after(() => {
-      hold?.resolve()
-      proxy.close()
-      proxy.closeAllConnections()
-    })
-    const origin = 'http://127.0.0.1:' + proxy.address().port
+    const gate = await pantryResponseGate(t)
     const routes = [
       ['/inventory', 'inventory', 'Kitchen inventory'],
       ['/shopping-list', 'shopping list', 'Shopping list'],
@@ -404,16 +418,32 @@ test(
     ]
     await page.addInitScript(() => {
       window.flashes = new Set()
+      let painted = false
+      const visible = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
       function frame() {
-        if (document.body && document.body.innerText.trim()) {
-          if (!document.querySelector('[role=status],header')) window.flashes.add('missing pantry')
+        if (document.body && (painted || document.body.innerText.trim())) {
+          painted = true
           const color = getComputedStyle(document.body).backgroundColor
           if (color !== 'rgb(251, 250, 247)') window.flashes.add(color)
           if (document.documentElement.scrollWidth > innerWidth) window.flashes.add('overflow')
-          if (
-            [...document.querySelectorAll('header')].filter((el) => el.checkVisibility()).length > 1
+          const brands = document.body.innerText.match(/My Pantry/g) ?? []
+          if (brands.length !== 1) window.flashes.add('visible brands: ' + brands.length)
+          const status = [...document.querySelectorAll('[role=status]')].find(
+            (el) => visible(el) && el.textContent.startsWith('Loading '),
           )
-            window.flashes.add('duplicate header')
+          const headers = [...document.querySelectorAll('header')].filter(visible)
+          if (headers.length !== (status ? 0 : 1)) window.flashes.add('unexpected header')
+          if (status) {
+            const box = status.getBoundingClientRect()
+            const hero = status.parentElement.getBoundingClientRect()
+            if (
+              box.left < hero.left ||
+              box.right > hero.right ||
+              box.bottom > hero.bottom ||
+              status.scrollWidth > status.clientWidth
+            )
+              window.flashes.add('clipped status')
+          }
         }
         requestAnimationFrame(frame)
       }
@@ -425,8 +455,8 @@ test(
         await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
         for (const direct of [true, false]) {
           for (const [path, destination, title] of routes) {
-            hold = { path, paused: Promise.withResolvers(), ...Promise.withResolvers() }
-            if (direct) await page.goto(origin + path, { waitUntil: 'commit' })
+            gate.pause(path)
+            if (direct) await page.goto(gate.origin + path, { waitUntil: 'commit' })
             else await page.locator(`header a[href="${path}"]:visible`).click()
             const status = page.getByRole('status')
             await status.filter({ hasText: 'Loading ' + destination + '…' }).waitFor()
@@ -453,9 +483,7 @@ test(
                 ),
               0,
             )
-            await hold.paused.promise
-            hold.resolve()
-            hold = null
+            await gate.release()
             await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor()
             await page.waitForLoadState('networkidle')
             assert.equal(new URL(page.url()).pathname, path)

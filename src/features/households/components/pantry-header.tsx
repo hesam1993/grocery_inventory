@@ -11,7 +11,7 @@ import { MemberList } from './member-list'
 import { getHouseholdAccess } from '../access'
 import styles from './pantry.module.css'
 
-type PantrySection = 'dashboard' | 'inventory' | 'shopping-list' | 'activity'
+export type PantrySection = 'dashboard' | 'inventory' | 'shopping-list' | 'activity'
 
 export function initials(name: unknown, email?: string) {
   const words = typeof name === 'string' ? name.trim().split(/\s+/) : []

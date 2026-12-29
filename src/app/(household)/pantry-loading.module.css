@@ -98,7 +98,7 @@
   height: 12px;
 }
 .inventory .row::before,
-.shopping .row::before {
+.shopping-list .row::before {
   width: 64px;
   height: 64px;
 }

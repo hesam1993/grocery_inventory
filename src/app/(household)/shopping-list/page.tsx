@@ -16,7 +16,7 @@ const productId = z.coerce.number().int().positive()
 
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
-    <Suspense fallback={<PantryLoading section="shopping" />}>
+    <Suspense fallback={<PantryLoading section="shopping-list" />}>
       <VerifiedHousehold loginPath={shoppingListSignInPath}>
         <ShoppingList searchParams={searchParams} />
       </VerifiedHousehold>

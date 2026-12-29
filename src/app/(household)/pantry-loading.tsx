@@ -1,17 +1,18 @@
 import { ShoppingBasket } from 'lucide-react'
 
+import type { PantrySection } from '@/src/features/households/components/pantry-header'
 import pantry from '@/src/features/households/components/pantry.module.css'
 import styles from './pantry-loading.module.css'
 
 const messages = {
   dashboard: 'Loading your dashboard…',
   inventory: 'Loading inventory…',
-  shopping: 'Loading shopping list…',
+  'shopping-list': 'Loading shopping list…',
   activity: 'Loading activity…',
 }
 
-export function PantryLoading({ section }: { section: keyof typeof messages }) {
-  const products = section === 'inventory' || section === 'shopping'
+export function PantryLoading({ section }: { section: PantrySection }) {
+  const products = section === 'inventory' || section === 'shopping-list'
 
   return (
     <div className={pantry.pantry}>
