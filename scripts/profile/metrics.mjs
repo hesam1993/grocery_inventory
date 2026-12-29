@@ -47,11 +47,11 @@ export function phases(spans, taps) {
     if (start < a || end > b) throw Error('incomplete action')
     before.push([a, start])
     refresh.push([end, b])
-    // This revision checks the session once before each mutation. Never assign
+    // A protected mutation may have no standalone session check. Never assign
     // an overlapping render's check to a write when the timing is ambiguous.
     const candidates = sessions.filter(([s, e]) => s >= a && e <= start)
-    if (candidates.length !== 1 || checks.includes(candidates[0])) throw Error('ambiguous session')
-    checks.push(candidates[0])
+    if (candidates.length > 1 || checks.includes(candidates[0])) throw Error('ambiguous session')
+    checks.push(...candidates)
   }
   return {
     beforeWrite: wall(before),

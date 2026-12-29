@@ -12,7 +12,7 @@ export function isRejectedSession(error: PostgrestError | null) {
   )
 }
 
-export async function checkSession() {
+async function checkClaims() {
   await io()
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getClaims()
@@ -32,6 +32,19 @@ export async function checkSession() {
   }
   if (!data?.claims?.sub) return { status: 'signed-out' } as const
 
+  return { status: 'verified', claims: data.claims, supabase } as const
+}
+
+// Only for writes guarded by PostgREST's enforce_household_session hook.
+export async function matchesProductActor(actorId: FormDataEntryValue | null) {
+  const session = await checkClaims()
+  return session.status === 'verified' && session.claims.sub === actorId
+}
+
+export async function checkSession() {
+  const session = await checkClaims()
+  if (session.status !== 'verified') return session
+  const { supabase } = session
   const { data: active, error: validationError } = await supabase.rpc('household_session_is_valid')
   if (isRejectedSession(validationError)) {
     return { status: 'signed-out' } as const
@@ -39,7 +52,7 @@ export async function checkSession() {
   if (validationError) return { status: 'unavailable' } as const
   if (!active) return { status: 'signed-out' } as const
 
-  return { status: 'verified', claims: data.claims, supabase } as const
+  return session
 }
 
 export async function getVerifiedClaims() {
