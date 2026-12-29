@@ -43,6 +43,15 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 Issues and specs live in GitHub Issues for `hesam1993/grocery_inventory`. See `docs/agents/issue-tracker.md`.
 
+### Required issue updates
+
+After every implementation, update the corresponding GitHub issue before reporting completion.
+
+- Comment with what changed, the commit or PR, verification results, and any remaining gaps. State whether the work is local, pushed, or merged.
+- Check off only verified acceptance criteria. Close the issue as completed when all requirements are met. Otherwise leave it open and identify what remains.
+- For a child issue, link the resolution under `## Decisions so far` on its parent map.
+- Read the issue back to verify the comment, checklist, and state. A PR targeting `develop` will not automatically close an issue via `Closes #N`. If GitHub access fails, report the outstanding update explicitly.
+
 ### Triage labels
 
 Use the five default triage labels. See `docs/agents/triage-labels.md`.
