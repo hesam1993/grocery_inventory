@@ -25,8 +25,8 @@ function install() {
           (el) =>
             /^(Loading |Checking household access)/.test(el.textContent.trim()) && visible(el),
         )
+        if (loading || shown(`header a[href="${path}"][aria-busy="true"]`)) feedback ??= elapsed
         if (loading) {
-          feedback ??= elapsed
           since ??= now
         } else if (since !== undefined) {
           fallback += now - since

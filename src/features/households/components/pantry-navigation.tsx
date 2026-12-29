@@ -4,7 +4,7 @@ import { ShoppingBasket } from 'lucide-react'
 import Link, { useLinkStatus } from 'next/link'
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
-import { HouseholdVisible, RecheckOnArrival } from './household-view'
+import { HouseholdVisible, RecheckOnArrival, watchHouseholdAccess } from './household-view'
 import type { PantrySection } from './pantry-header'
 import styles from './pantry.module.css'
 
@@ -68,30 +68,37 @@ export function LoadingBar({ section, children }: { section: PantrySection; chil
     function invalidate() {
       if (recheckRef) recheckRef.current = true
     }
-    window.addEventListener('focus', invalidate)
-    window.addEventListener('online', invalidate)
-    document.addEventListener('visibilitychange', invalidate)
-    return () => {
-      window.removeEventListener('focus', invalidate)
-      window.removeEventListener('online', invalidate)
-      document.removeEventListener('visibilitychange', invalidate)
-    }
+    return watchHouseholdAccess(invalidate, invalidate)
   }, [recheckRef])
   return started ? null : children
 }
 
 // Link knows about the click even before Next can render the loading boundary.
-function PendingHint() {
+function LinkStatus({
+  section,
+  select,
+}: {
+  section: PantrySection
+  select: (section: PantrySection | null) => void
+}) {
   const { pending } = useLinkStatus()
-  return pending ? <span hidden aria-busy="true" /> : null
+  useLayoutEffect(() => {
+    if (!pending) return
+    select(section)
+    return () => select(null)
+  }, [pending, section, select])
+  return null
 }
 
 function Navigation({ bar }: { bar: Bar }) {
+  // A second click supersedes a still-visible loading boundary.
+  const [clicked, select] = useState<PantrySection | null>(null)
+  const pending = clicked ?? ('pending' in bar ? bar.pending : null)
   const total = 'total' in bar ? bar.total : null
   function state(section: PantrySection) {
     return {
       'aria-current': 'current' in bar && bar.current === section ? ('page' as const) : undefined,
-      'aria-busy': 'pending' in bar && bar.pending === section ? true : undefined,
+      'aria-busy': pending === section || undefined,
     }
   }
 
@@ -104,12 +111,12 @@ function Navigation({ bar }: { bar: Bar }) {
         <Link href="/" className={styles.brand} {...state('dashboard')}>
           <ShoppingBasket size={34} strokeWidth={2.4} aria-hidden />
           My Pantry
-          <PendingHint />
+          <LinkStatus section="dashboard" select={select} />
         </Link>
         <nav aria-label="Household">
           <Link href="/inventory" {...state('inventory')}>
             Inventory
-            <PendingHint />
+            <LinkStatus section="inventory" select={select} />
           </Link>
           <Link
             href="/shopping-list"
@@ -119,11 +126,11 @@ function Navigation({ bar }: { bar: Bar }) {
             }
           >
             Shopping list <span>{total ?? '–'}</span>
-            <PendingHint />
+            <LinkStatus section="shopping-list" select={select} />
           </Link>
           <Link href="/activity" {...state('activity')}>
             Activity
-            <PendingHint />
+            <LinkStatus section="activity" select={select} />
           </Link>
         </nav>
         {'controls' in bar ? (
