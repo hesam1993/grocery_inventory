@@ -29,7 +29,7 @@ export function intervals(spans, op) {
   return spans.filter(([name]) => name === op).map(([, start, end]) => [start, end])
 }
 
-export function phases(spans, taps) {
+export function phases(spans, taps, expectedMutation = 'record_stock_movement') {
   const actions = intervals(spans, 'action')
   const navigation = intervals(spans, 'navigation')
   const sessions = intervals(spans, 'household_session_is_valid')
@@ -37,7 +37,7 @@ export function phases(spans, taps) {
   if (
     writes.length !== taps ||
     actions.length !== taps ||
-    (taps > 1 && writes.some(([op]) => op !== 'record_stock_movement'))
+    writes.some(([op]) => op !== expectedMutation)
   )
     throw Error('missing acknowledgment')
   const before = [],

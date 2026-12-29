@@ -125,7 +125,7 @@ function observe({ name, count, shopping, purchase }) {
   })
 }
 
-async function measure(page, button, expected, taps) {
+async function measure(page, button, expected, taps, mutation) {
   await button.scrollIntoViewIfNeeded()
   await page.evaluate(observe, expected)
   // The UI can settle before Playwright delivers requestfinished for a streaming POST.
@@ -156,7 +156,7 @@ async function measure(page, button, expected, taps) {
     .split('\n')
     .map((line) => JSON.parse(line))
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
-  const timings = phases(spans, taps)
+  const timings = phases(spans, taps, mutation)
   if (timings.preflightSessionCalls) throw Error('unexpected preflight session')
   const lastWrite = spans.findLast(([op]) => mutations.has(op))
   const writeEnd = Number(process.env.PROFILE_START) + lastWrite[2]
@@ -183,31 +183,31 @@ async function run(page) {
   const go = (path) => page.goto(app + path, { waitUntil: 'networkidle' })
   let name = 'Alpha',
     count = 1
-  for (const flow of [
-    'add',
-    'rename',
-    'stock',
-    'single',
-    'burst',
-    'bought',
-    'shopping-single',
-    'shopping-burst',
+  const stock = 'record_stock_movement'
+  for (const [flow, path, taps, mutation] of [
+    ['add', '/inventory', 1, 'create_product_with_stock'],
+    ['rename', '/inventory', 1, 'edit_product_with_stock'],
+    ['stock', '/inventory', 1, stock],
+    ['single', '/inventory', 1, stock],
+    ['burst', '/inventory', 3, stock],
+    ['bought', '/shopping-list', 1, stock],
+    ['shopping-single', '/shopping-list', 1, stock],
+    ['shopping-burst', '/shopping-list', 3, stock],
   ]) {
-    const taps = flow === 'burst' || flow === 'shopping-burst' ? 3 : 1
     const purchase = flow === 'bought'
-    const shopping = purchase || flow.startsWith('shopping-')
+    const shopping = path === '/shopping-list'
     const rows = []
     for (let i = 0; i <= warm; i++) {
       let button
       if (flow === 'add' || flow === 'rename') {
-        await go(flow === 'add' ? '/inventory?add=1' : '/inventory?edit=' + target)
+        await go(path + (flow === 'add' ? '?add=1' : '?edit=' + target))
         const form = page.getByRole('dialog')
         name = flow === 'add' ? 'Extra ' + i : 'Alpha ' + i
         await form.getByLabel('Product name').fill(name)
         if (flow === 'add') await form.getByLabel('Category').selectOption({ label: 'Pantry' })
         button = form.getByRole('button', { name: 'Save product' })
       } else if (flow === 'stock' || purchase) {
-        await go(shopping ? '/shopping-list?restock=' + target : '/inventory?stock=' + target)
+        await go(path + (purchase ? '?restock=' : '?stock=') + target)
         if (!shopping) await page.getByLabel('Movement').selectOption('restock')
         await page.locator('#stock-amount').fill('1')
         button = page.getByRole('button', {
@@ -215,7 +215,7 @@ async function run(page) {
         })
         count++
       } else {
-        if (i === 0) await go(shopping ? '/shopping-list' : '/inventory')
+        if (i === 0) await go(path)
         button = page.getByRole('button', { name: 'Restock ' + name, exact: true })
         count += taps
       }
@@ -224,6 +224,7 @@ async function run(page) {
         button,
         { name, count: flow === 'add' ? 0 : count, shopping, purchase },
         taps,
+        mutation,
       )
       checkReads(sample, size + (flow === 'add' ? i : warm) + 1, taps, shopping)
       rows.push(sample)

@@ -103,3 +103,12 @@ test('a product edit cannot count as the third stock tap acknowledgment', () => 
   ]
   assert.throws(() => phases(spans, 3), /missing acknowledgment/)
 })
+
+test('a single Restock must also match its stock movement RPC', () => {
+  const spans = [
+    ['action', 0, 30],
+    ['edit_product_with_stock', 5, 9],
+  ]
+  assert.throws(() => phases(spans, 1, 'record_stock_movement'), /missing acknowledgment/)
+  assert.equal(phases(spans, 1, 'edit_product_with_stock').beforeWrite, 5)
+})
