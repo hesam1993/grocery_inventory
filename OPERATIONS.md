@@ -328,13 +328,15 @@ Compared with `7725092` using the local #59 production procedure, 10 starting Pr
 
 | Flow | Median before write, ms (old → new) | Confirmation median / p95, ms (old → new) |
 | --- | --- | --- |
-| Add | 11.0 → 4.5 | 51.2 / 65.0 → 47.9 / 65.0 |
-| Rename | 11.1 → 4.4 | 51.3 / 96.4 → 48.0 / 64.9 |
-| Stock form | 11.4 → 4.4 | 54.4 / 64.9 → 52.3 / 65.1 |
-| Single tap | 7.1 → 4.2 | 32.1 / 48.5 → 46.3 / 48.7 |
-| Three taps | 20.1 → 13.0 | 65.2 / 66.1 → 73.7 / 97.9 |
-| Bought | 10.4 → 4.2 | 47.9 / 64.7 → 47.6 / 63.7 |
+| Add | 11.0 → 5.1 | 51.2 / 65.0 → 49.0 / 64.9 |
+| Rename | 11.1 → 4.4 | 51.3 / 96.4 → 48.1 / 64.7 |
+| Stock form | 11.4 → 4.2 | 54.4 / 64.9 → 51.1 / 64.4 |
+| Single tap | 7.1 → 4.1 | 32.1 / 48.5 → 33.5 / 48.9 |
+| Three taps | 20.1 → 12.1 | 65.2 / 66.1 → 65.4 / 67.1 |
+| Bought | 10.4 → 4.2 | 47.9 / 64.7 → 48.1 / 49.8 |
 
-This first comparison exceeded the 25% pre-write reduction goal. Tap confirmation regressed while another local Chrome suite ran. The baseline single-tap standalone session call took 2.9 ms at the median. PostgreSQL statement execution averaged 0.53 ms for session validation and 0.90 ms for stock writes in a baseline snapshot, then 0.49 and 0.91 ms in the new run (`pg_stat_statements`). HTTP timings also include transport, gateway work and authentication. The aggregate SQL means cannot isolate network latency by subtraction. A late sample of 242 lock snapshots at 100 ms intervals found no ungranted locks. Short waits and earlier contention remain unmeasured.
+The isolated repeat cut median pre-write time by at least 39% across the six flows. The strict p95 goal was missed for taps by 0.4 ms for one and 1.0 ms for three. Confirmation still includes the mutation and rendering. Single-tap mutation HTTP time rose from 2.8 to 6.2 ms at the median as the mutation became the first RPC. The data support fewer round trips and faster median form saves for Add, Rename and Stock, with no demonstrated improvement in tap confirmation. An earlier run overlapping a Chrome suite recorded 46.3 / 48.7 ms for one tap and 73.7 / 97.9 ms for three. Keep other workloads idle when comparing tails.
+
+The baseline single-tap standalone session call took 2.9 ms at the median. PostgreSQL statement execution averaged 0.53 ms for session validation and 0.90 ms for stock writes in a baseline snapshot, then 0.45 and 0.94 ms in the isolated repeat (`pg_stat_statements`). HTTP timings also include transport, gateway work and authentication. The aggregate SQL means cannot isolate network latency by subtraction. A late sample of 242 lock snapshots at 100 ms intervals in the earlier run found no ungranted locks. Short waits and earlier contention remain unmeasured.
 
 The anonymous region observation under #59 does not establish authenticated placement. No hosted writes or infrastructure changes were made.
