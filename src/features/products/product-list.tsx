@@ -173,9 +173,8 @@ export function ProductList({
           products={visible}
           archived={archived}
           projected={steps.projected}
-          paused={!!steps.retry}
           onStep={
-            stockContext && !steps.retry
+            stockContext && !steps.paused
               ? (product, movement) => steps.tap(stockContext, product, movement)
               : undefined
           }
@@ -237,11 +236,9 @@ function InventoryRows({
   archived,
   layout,
   projected,
-  paused,
   onStep,
 }: {
-  projected: (product: Product) => string | undefined
-  paused: boolean
+  projected: ReturnType<typeof useStockSteps>['projected']
   onStep?: (product: Product, movement: StepMovement) => void
   products: Product[]
   archived: boolean
@@ -260,8 +257,7 @@ function InventoryRows({
             >
               {product.category}
               <span className={styles.pending} role="status" aria-label={product.name}>
-                {estimate !== undefined &&
-                  (paused ? 'Unconfirmed' : `Pending ${estimate} ${product.unit}`)}
+                {estimate?.label}
               </span>
             </ProductSummary>
             <div className={styles.quantity}>
@@ -269,7 +265,7 @@ function InventoryRows({
                 <button
                   type="button"
                   aria-label={`Consume ${product.name}`}
-                  disabled={!onStep || Number(estimate ?? product.quantity) === 0}
+                  disabled={!onStep || Number(estimate?.quantity ?? product.quantity) === 0}
                   onClick={() => onStep?.(product, 'consume')}
                 >
                   <Minus size={17} aria-hidden />

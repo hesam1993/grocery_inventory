@@ -5,6 +5,7 @@ import { useLayoutEffect, useState } from 'react'
 
 import { PantryDialog } from '../households/components/pantry-dialog'
 import { changeStock } from './actions'
+import { parseQuantity, type StockUnit } from './stock-units'
 import { useProductSubmission } from './use-product-submission'
 
 export function StockForm({
@@ -135,13 +136,17 @@ export function StockForm({
   )
 
   if (!purchase) return form
+  const bought = pending && parseQuantity(amount, basis.unit as StockUnit)
   return (
     <PantryDialog title={`Restock ${purchase.name}`} pending={pending} dismiss={dismiss}>
       <p className="mb-4">
         In stock: {purchase.quantity} {unit}
       </p>
       <p role="status" className="font-semibold text-amber-900 wrap-anywhere">
-        {pending && `Pending +${amount.trim()} ${basis.unit}`}
+        {pending &&
+          (bought && bought.thousandths > BigInt(0)
+            ? `Pending +${bought.text} ${basis.unit}`
+            : 'Checking amount…')}
       </p>
       {form}
     </PantryDialog>

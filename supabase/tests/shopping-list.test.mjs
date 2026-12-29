@@ -809,19 +809,28 @@ test('the inventory illustration and category open the product editor', chromeOn
   }
 })
 
+async function stockHistoryQuantities(owner, id) {
+  const history = await checked(
+    owner.supabase.from('stock_history').select('new_quantity').eq('product_id', id).order('id'),
+  )
+  return history.map((entry) => entry.new_quantity)
+}
+
 async function holdStockResponse(page) {
   const gate = Promise.withResolvers()
+  const received = Promise.withResolvers()
   await page.route(
     /\/(inventory|shopping-list)(\?.*)?$/,
     async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       const response = await route.fetch()
+      received.resolve()
       await gate.promise
       await route.fulfill({ response })
     },
     { times: 1 },
   )
-  return gate.resolve
+  return { release: gate.resolve, received: received.promise }
 }
 
 test('pending stock shows three taps before the first response', chromeOnly, async (t) => {
@@ -830,7 +839,7 @@ test('pending stock shows three taps before the first response', chromeOnly, asy
   await page.goto(new URL('/inventory', app).href, {
     waitUntil: 'networkidle',
   })
-  const release = await holdStockResponse(page)
+  const { release } = await holdStockResponse(page)
   const row = page.getByRole('listitem').filter({ hasText: 'Eggs' })
   try {
     const button = row.getByRole('button', { name: 'Restock Eggs' })
@@ -851,13 +860,7 @@ test('pending stock shows three taps before the first response', chromeOnly, asy
   }
   await row.getByText('3 each', { exact: true }).waitFor()
   await row.getByText(/Pending/).waitFor({ state: 'hidden' })
-  const history = await checked(
-    owner.supabase.from('stock_history').select('new_quantity').eq('product_id', id).order('id'),
-  )
-  assert.deepEqual(
-    history.map((entry) => entry.new_quantity),
-    [1, 2, 3],
-  )
+  assert.deepEqual(await stockHistoryQuantities(owner, id), [1, 2, 3])
 })
 
 test('pending stock rebases mixed taps per product after a household change', chromeOnly, async (t) => {
@@ -881,21 +884,19 @@ test('pending stock rebases mixed taps per product after a household change', ch
     await tap('Restock Eggs').click()
     assert.equal(await row('Milk').getByRole('status').innerText(), 'Pending 50 mL')
     assert.equal(await row('Eggs').getByRole('status').innerText(), 'Pending 1 each')
+    await first.received
     second = await holdStockResponse(page)
-    first()
+    first.release()
     await row('Milk').getByText('62.125 mL', { exact: true }).waitFor()
     assert.equal(await row('Milk').getByRole('status').innerText(), 'Pending 112.125 mL')
     assert.equal(await row('Eggs').getByRole('status').innerText(), 'Pending 1 each')
   } finally {
-    first()
-    second?.()
+    first.release()
+    second?.release()
   }
   await row('Eggs').getByText('1 each', { exact: true }).waitFor()
   await row('Milk').getByText('112.125 mL', { exact: true }).waitFor()
-  const history = await checked(
-    owner.supabase.from('stock_history').select('new_quantity').eq('product_id', id).order('id'),
-  )
-  assert.deepEqual(history.map((entry) => entry.new_quantity), [12.125, 112.125, 62.125, 112.125])
+  assert.deepEqual(await stockHistoryQuantities(owner, id), [12.125, 112.125, 62.125, 112.125])
 })
 
 test(
@@ -929,26 +930,46 @@ test(
   chromeOnly,
   async (t) => {
     const { page, owner, houseId } = await pantryBrowser(t)
-    await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    const id = await add(owner, houseId, 'Eggs', 'Dairy & eggs')
+    const milk = await add(owner, houseId, 'Milk', 'Dairy & eggs', { p_unit: 'mL' })
     await page.goto(new URL('/inventory', app).href, { waitUntil: 'networkidle' })
     const restock = page.getByRole('button', { name: 'Restock Eggs' })
+    const lost = Promise.withResolvers()
     await page.route(
       '**/inventory',
       async (route) => {
         if (route.request().method() !== 'POST') return route.continue()
+        await lost.promise
         await route.fetch()
         await route.abort()
       },
       { times: 1 },
     )
-    await restock.click({ clickCount: 3 })
+    try {
+      await restock.click({ clickCount: 3 })
+      await page.getByRole('button', { name: 'Restock Milk' }).click()
+    } finally {
+      lost.resolve()
+    }
     await page.getByText('Unconfirmed', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('status', { name: 'Milk' }).innerText(), 'Pending 50 mL')
     assert.ok(await restock.isDisabled())
-    await page.getByRole('button', { name: 'Retry change' }).click()
+    await page.getByRole('button', { name: 'Refresh household' }).click()
+    await page.getByText('1 each', { exact: true }).waitFor()
+    const { release } = await holdStockResponse(page)
+    try {
+      await page.getByRole('button', { name: 'Retry change' }).click()
+      assert.equal(await page.getByRole('status', { name: 'Eggs' }).innerText(), 'Checking stock…')
+      assert.ok(await restock.isDisabled())
+    } finally {
+      release()
+    }
     await page.getByText('3 each', { exact: true }).waitFor()
-    await page.getByText('Eggs · 2 → 3 each').waitFor()
+    await page.getByText('50 mL', { exact: true }).waitFor()
     await page.reload()
     await page.getByText('3 each', { exact: true }).waitFor()
+    assert.deepEqual(await stockHistoryQuantities(owner, id), [1, 2, 3])
+    assert.deepEqual(await stockHistoryQuantities(owner, milk), [50])
   },
 )
 
@@ -967,10 +988,20 @@ test('one tap rejection stays visible when the next queued tap succeeds', chrome
       p_request_id: randomUUID(),
     }),
   )
+  const first = await holdStockResponse(page)
   await page.evaluate(() => {
     document.querySelector('[aria-label="Consume Milk"]').click()
     document.querySelector('[aria-label="Restock Eggs"]').click()
   })
+  await first.received
+  const second = await holdStockResponse(page)
+  first.release()
+  try {
+    await page.getByRole('alert').filter({ hasText: 'Already out of stock' }).waitFor({ timeout: 2000 })
+    assert.equal(await page.getByRole('status', { name: 'Eggs' }).innerText(), 'Pending 1 each')
+  } finally {
+    second.release()
+  }
   await page
     .getByRole('listitem')
     .filter({ hasText: 'Eggs' })
@@ -1013,10 +1044,16 @@ test(
     await bought.click()
     await amount.fill('0.0001')
     const confirm = dialog.getByRole('button', { name: 'Confirm purchase' })
-    await confirm.click()
+    const invalid = await holdStockResponse(page)
+    try {
+      await confirm.click()
+      assert.equal(await dialog.getByRole('status').innerText(), 'Checking amount…')
+    } finally {
+      invalid.release()
+    }
     await dialog.getByRole('alert').filter({ hasText: 'three decimal places' }).waitFor()
     await amount.fill('1')
-    const release = await holdStockResponse(page)
+    const { release } = await holdStockResponse(page)
     try {
       await confirm.click()
       await dialog.getByRole('status').filter({ hasText: 'Pending +1 L' }).waitFor({ timeout: 1000 })
