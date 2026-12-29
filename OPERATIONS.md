@@ -376,3 +376,49 @@ Warm median durations in milliseconds. Browser POST and render times merge overl
 Each write produced one browser POST, one mutation RPC, one render session check and one list traversal. No browser follow-up GET or standalone pre-write session RPC appeared. Forms including Bought had two proxy calls and one internal GET. Taps had one proxy call per tap and no internal GET. Bursts therefore had three POSTs and three writes.
 
 The largest measured window was rendering and streaming after the write. For forms, the internal GET occupied 28.3–30.4 ms of that window at the median. For bursts, rendering overlapped subsequent writes. Target a median form render and stream time below 25 ms on this fixture, while keeping warm feedback p95 below 33 ms and burst confirmation p95 below 75 ms on both lists. Both lists met those last two targets locally. Repeat runs before drawing conclusions about small differences.
+
+### Signed-in navigation profiling (#67)
+
+Use the disposable release environment described under Product save profiling. Keep Chrome in the foreground with a single tab. Run on an idle machine with no other traffic to the app. Use a fresh browser context for each comparison, keep the same Product count, and record the application commit, Chrome version, viewport, build mode and network conditions. Keep the default router cache and link prefetching enabled. A first link click may already benefit from prefetch.
+
+For staging, first obtain an approved synthetic Household and match the deployed commit and fixture. Sign in normally. Never point the release script or its admin fixture at staging. Correlate a signed-in document and subsequent route requests with the deployment's function execution logs and verify the database region for the project that deployment actually uses. An anonymous response or an edge location alone cannot establish function placement. Retain only aggregate timings, operation names, counts and region codes. Avoid HARs, request headers, cookies, query strings, screenshots and payloads.
+
+```sh
+git rev-parse --short HEAD
+PROFILE_NAVIGATION=1 bash scripts/check-release.sh --webpack
+```
+
+The same `PROFILE_WARM` and `PROFILE_PRODUCTS` options as the save profiler apply. Use one profiling mode at a time. This run uses the production build and opts into verbose Next spans and local claims timing. It replaces the integration phase of the release script. Run the normal release check separately.
+
+- Start with a direct Dashboard visit, then click the visible header links to Inventory, Shopping list, Activity and My Pantry. Repeat that circuit in one tab. Link arrays show first click, warm median and nearest-rank warm p95 in milliseconds or counts. Dashboard's first click is a return. Back, Forward, synthetic window focus, browser offline → online and the other direct entries are individual observations outside the link distribution.
+- The clock starts at captured click, document time origin, history command, focus or online event. Sample animation frames for the first visible loading or access message and accumulate its duration. If no such frame appears, feedback equals usable time. Require the destination path, visible header link and enabled Household button, plus the restocking section, enabled Restock or Bought for the seeded Product, or an Activity entry link. This approximates a paint opportunity and control availability. It cannot prove hydration or physical display time. Update the detectors when loading UI changes.
+- Count successful document, fetch and XHR requests through settling (all tracked requests finished and 300 ms quiet after readiness). Separate router prefetch requests from ordinary destination traffic. `priorPrefetch` indicates an earlier completed prefetch for that exact destination in this document, ignoring only the internal _rsc parameter. `noFetch` counts link samples with such a prefetch and no further ordinary destination request. This is a proxy for full reuse. Partial shell hits and internal cache decisions are opaque. Direct navigation resets this tracking.
+- Server timings cover all route work during that sample, including background prefetch. Compare call counts before interpreting timings. `navigation` covers HTTP serving, `proxyClaims` runs inside Proxy, and `claims` measures page-side getClaims. `render` merges Next BaseServer.renderToResponseWithComponents spans including awaited work. Session validation and membership are separate Supabase requests shared by request-scoped access consumers. `reads` merges remaining page read intervals. `readOverlap` is the summed read time saved by concurrency. Timings for nested operations cannot be added. No pure React CPU or database-only time is inferred.
+
+#### Local baseline, 2026-12-29
+
+Commit `746f87d` (identical profiler on PR branch at `bc6d55d`), Next 16.5.2 Webpack production server, Node 26.13.0 (installed locally, outside the README’s recommended 22/24 versions), headless Chrome 159.0.8154.113 at 1366 × 900 on macOS arm64. One synthetic Owner, ten Products on both lists. Local Chrome, Next and Docker Supabase over loopback without throttling. Fresh browser context with default caching. Each cell below gives first link / warm median / warm p95 in ms, one first and 20 warm observations per route.
+
+| Destination | Feedback | Full-page fallback | Usable | Destination request |
+| --- | --- | --- | --- | --- |
+| Inventory | 65.5 / 27.6 / 31.8 | 260.5 / 299.8 / 300.1 | 326.0 / 327.3 / 331.5 | 46.1 / 45.5 / 60.9 |
+| Shopping list | 29.3 / 27.4 / 30.8 | 299.8 / 299.9 / 300.7 | 329.1 / 327.1 / 329.7 | 43.2 / 42.7 / 52.7 |
+| Activity | 25.0 / 27.8 / 28.6 | 299.7 / 299.9 / 300.5 | 324.7 / 327.7 / 328.4 | 50.7 / 41.3 / 47.2 |
+| Dashboard | 29.1 / 27.9 / 30.1 | 299.3 / 299.6 / 300.4 | 328.4 / 327.0 / 330.7 | 61.5 / 51.1 / 57.3 |
+
+Single observations in ms, feedback / fallback / usable. Direct Dashboard started cold at 63.5 / 314.4 / 377.9. Later direct Inventory was 38.5 / 305.3 / 343.8, Shopping list 46.1 / 302.3 / 348.4 and Activity 31.4 / 314.2 / 345.6. Back to Activity took 5.6 and Forward to Dashboard 7.0 with no fallback or destination request. Dashboard focus was 3.8 / 88.3 / 92.1 and reconnect 15.9 / 50.3 / 66.2, each with one successful access recheck.
+
+Warm median elapsed ms by operation. Proxy includes its own claims check. Rendering includes page claims and data waits.
+
+| Destination | Proxy (claims) | Render | Page claims | Session | Membership | Page reads (overlap) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Inventory | 2.6 (1.7) | 36.6 | 1.4 | 7.2 | 4.3 | 9.4 (7.7) |
+| Shopping list | 2.5 (1.4) | 34.7 | 1.3 | 6.9 | 4.0 | 8.6 (7.0) |
+| Activity | 2.1 (1.4) | 34.0 | 1.4 | 6.0 | 3.7 | 9.8 (13.2) |
+| Dashboard | 2.2 (1.4) | 44.1 | 1.3 | 6.9 | 4.1 | 12.7 (16.3) |
+
+Median link counts were one destination request, one Proxy check, one page claims check, one session RPC and one membership read despite multiple consumers. Inventory and Shopping list each had four page reads, Activity five and Dashboard seven. Prefetch was observed before the three non-Dashboard destinations. Zero of 84 link clicks showed full request avoidance after prefetch.
+
+1. The roughly 300 ms visible fallback dominates locally. All four warm usable p95s miss 200 ms even with destination request p95 at or below 60.9 ms. The delay after a quick response warrants a controlled comparison of Suspense reveal timing and client rendering. These observations cannot establish the cause. Prioritize #68 and #69 for a continuous pantry background and usable navigation. Keep p95 feedback under 100 ms and first usable under 500 ms. For #72 compare repeat p95 against 200 ms and check access freshness.
+2. Dashboard has the largest page read window. For #70 measure whether deferring secondary panels brings its median render below 35 ms and changes visible timing. For #71 check hosted session and membership round trips before combining reads. Keep one access check per protected render. Repeat with 1001 Products before prioritizing #73.
+3. The linked Supabase project reported `eu-west-1` via the management CLI. No approved staging Household or authenticated function trace was available. Staging database identity, function region and network latency remain unverified. No hosted writes or infrastructure changes.
