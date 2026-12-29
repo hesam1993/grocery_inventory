@@ -34,7 +34,12 @@ export function phases(spans, taps) {
   const navigation = intervals(spans, 'navigation')
   const sessions = intervals(spans, 'household_session_is_valid')
   const writes = spans.filter(([name]) => mutations.has(name))
-  if (writes.length !== taps || actions.length !== taps) throw Error('missing acknowledgment')
+  if (
+    writes.length !== taps ||
+    actions.length !== taps ||
+    (taps > 1 && writes.some(([op]) => op !== 'record_stock_movement'))
+  )
+    throw Error('missing acknowledgment')
   const before = [],
     refresh = [],
     checks = []

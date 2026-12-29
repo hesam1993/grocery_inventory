@@ -340,3 +340,39 @@ The isolated repeat cut median pre-write time by at least 39% across the six flo
 The baseline single-tap standalone session call took 2.9 ms at the median. PostgreSQL statement execution averaged 0.53 ms for session validation and 0.90 ms for stock writes in a baseline snapshot, then 0.45 and 0.94 ms in the isolated repeat (`pg_stat_statements`). HTTP timings also include transport, gateway work and authentication. The aggregate SQL means cannot isolate network latency by subtraction. A late sample of 242 lock snapshots at 100 ms intervals in the earlier run found no ungranted locks. Short waits and earlier contention remain unmeasured.
 
 The anonymous region observation under #59 does not establish authenticated placement. No hosted writes or infrastructure changes were made.
+
+### Product save profiling after #61
+
+On 2026-12-29 the linked Supabase project still reported `eu-west-1`. An anonymous staging Inventory GET returned only `lhr1` in the Vercel region header. Neither that response nor the earlier anonymous route establishes where signed-in mutations execute. No approved staging Household was available for writes. Confirm placement using authenticated request spans before attributing latency to distance.
+
+Run the default `PROFILE_SAVES=1` command above to reproduce the eight flows. The Shopping list now offers + alongside Bought. For `shopping-single` and `shopping-burst`, Chrome clicks Restock once or three times and waits for the final quantity in the Shopping list summary and an enabled Restock button. Bought still measures a purchase through the dialog. Even at 100 warm samples the final balance is at most 1,011 units, below the fixture minimum of 1,050.
+
+The application was at `0523171` with the profiler changes in this branch. The local production run used Next.js 16.5.2, Webpack, Node 26.13.0 and headless Chrome 159 at 1366 × 900 on macOS arm64. Chrome, Next and Docker Supabase used loopback without throttling or simulated delay. Add grew the Household from 10 to 31 Products. All later flows used 31. Each row reports one first submission in the shared process after setup, then the median and nearest-rank p95 of 20 warm submissions.
+
+| Flow | Feedback in ms (first / median / p95) | Confirmed and usable in ms (first / median / p95) |
+|---|---:|---:|
+| Add | 51.8 / 13.3 / 14.3 | 99.5 / 52.1 / 78.4 |
+| Rename | 13.9 / 13.1 / 13.9 | 64.7 / 51.2 / 64.2 |
+| Stock form | 13.6 / 14 / 14.8 | 64.3 / 60.7 / 65.4 |
+| Inventory + | 13.9 / 14.6 / 16 | 30.4 / 31.8 / 44.1 |
+| Inventory + ×3 | 14.3 / 15.3 / 16.1 | 83.3 / 48.8 / 65.8 |
+| Bought | 13.8 / 13.6 / 14.3 | 50.2 / 48 / 64.4 |
+| Shopping list + | 14.2 / 13.9 / 15.4 | 33.8 / 31.6 / 32.6 |
+| Shopping list + ×3 | 11.7 / 15.4 / 15.9 | 64.3 / 49.4 / 54.3 |
+
+Warm median durations in milliseconds. Browser POST and render times merge overlapping intervals within each column. POST concurrency is the sum of server POST durations less their union. The server GET runs inside the form POST. Avoid adding these columns.
+
+| Flow | Browser POST | Proxy | Session | Before write | Write RPC | Render + stream | Server GET | GET overlap | POST concurrency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Add | 48 | 1.9 | 4 | 6.2 | 7.6 | 32.3 | 30.4 | 30.4 | 0 |
+| Rename | 46 | 1.8 | 3.7 | 5.4 | 8 | 30 | 28.3 | 28.3 | 0 |
+| Stock form | 46.3 | 1.9 | 3.7 | 5.8 | 8.9 | 30.7 | 29 | 29 | 0 |
+| Inventory + | 32 | 1.3 | 3.3 | 5.2 | 5.9 | 19.8 | 0 | 0 | 0 |
+| Inventory + ×3 | 52.5 | 3.2 | 10.1 | 12.8 | 10.4 | 44 | 0 | 0 | 33.2 |
+| Bought | 44.1 | 1.7 | 4 | 5.1 | 8 | 31.1 | 29.5 | 29.5 | 0 |
+| Shopping list + | 28.5 | 1.1 | 2.9 | 5 | 4.6 | 17.5 | 0 | 0 | 0 |
+| Shopping list + ×3 | 51.2 | 2.9 | 9.3 | 12.3 | 10.2 | 42.5 | 0 | 0 | 25.5 |
+
+Each write produced one browser POST, one mutation RPC, one render session check and one list traversal. No browser follow-up GET or standalone pre-write session RPC appeared. Forms including Bought had two proxy calls and one internal GET. Taps had one proxy call per tap and no internal GET. Bursts therefore had three POSTs and three writes.
+
+The largest measured window was rendering and streaming after the write. For forms, the internal GET occupied 28.3–30.4 ms of that window at the median. For bursts, rendering overlapped subsequent writes. Target a median form render and stream time below 25 ms on this fixture, while keeping warm feedback p95 below 33 ms and burst confirmation p95 below 75 ms on both lists. Both lists met those last two targets locally. Repeat runs before drawing conclusions about small differences.

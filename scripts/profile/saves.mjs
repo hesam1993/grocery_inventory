@@ -43,7 +43,8 @@ async function setup(page) {
         p_unit: 'each',
         p_name: i ? 'Seed ' + i : 'Alpha',
         p_replenish: true,
-        p_minimum: '1000',
+        // At most 101 rounds of ten increments, plus the opening unit.
+        p_minimum: '1050',
         p_target: '1100',
         p_opening_quantity: '1',
         p_request_id: crypto.randomUUID(),
@@ -63,7 +64,7 @@ async function setup(page) {
 }
 
 // Run in the browser. The first frame eligible to paint is a proxy for visual feedback.
-function observe({ name, count, shopping }) {
+function observe({ name, count, shopping, purchase }) {
   window.sample = new Promise((resolve) => {
     document.addEventListener(
       'click',
@@ -91,7 +92,7 @@ function observe({ name, count, shopping }) {
             pendingStart = undefined
           }
           const control = [...document.querySelectorAll('button[aria-label]')].find(
-            (el) => el.ariaLabel === (shopping ? 'Bought ' : 'Restock ') + name && visible(el),
+            (el) => el.ariaLabel === (purchase ? 'Bought ' : 'Restock ') + name && visible(el),
           )
           const row = control?.closest('li')
           const ready =
@@ -182,12 +183,22 @@ async function run(page) {
   const go = (path) => page.goto(app + path, { waitUntil: 'networkidle' })
   let name = 'Alpha',
     count = 1
-  for (const flow of ['add', 'rename', 'stock', 'single', 'burst', 'bought']) {
+  for (const flow of [
+    'add',
+    'rename',
+    'stock',
+    'single',
+    'burst',
+    'bought',
+    'shopping-single',
+    'shopping-burst',
+  ]) {
+    const taps = flow === 'burst' || flow === 'shopping-burst' ? 3 : 1
+    const purchase = flow === 'bought'
+    const shopping = purchase || flow.startsWith('shopping-')
     const rows = []
     for (let i = 0; i <= warm; i++) {
       let button
-      const taps = flow === 'burst' ? 3 : 1
-      const shopping = flow === 'bought'
       if (flow === 'add' || flow === 'rename') {
         await go(flow === 'add' ? '/inventory?add=1' : '/inventory?edit=' + target)
         const form = page.getByRole('dialog')
@@ -195,7 +206,7 @@ async function run(page) {
         await form.getByLabel('Product name').fill(name)
         if (flow === 'add') await form.getByLabel('Category').selectOption({ label: 'Pantry' })
         button = form.getByRole('button', { name: 'Save product' })
-      } else if (flow === 'stock' || shopping) {
+      } else if (flow === 'stock' || purchase) {
         await go(shopping ? '/shopping-list?restock=' + target : '/inventory?stock=' + target)
         if (!shopping) await page.getByLabel('Movement').selectOption('restock')
         await page.locator('#stock-amount').fill('1')
@@ -204,14 +215,14 @@ async function run(page) {
         })
         count++
       } else {
-        if (i === 0) await go('/inventory')
+        if (i === 0) await go(shopping ? '/shopping-list' : '/inventory')
         button = page.getByRole('button', { name: 'Restock ' + name, exact: true })
         count += taps
       }
       const sample = await measure(
         page,
         button,
-        { name, count: flow === 'add' ? 0 : count, shopping },
+        { name, count: flow === 'add' ? 0 : count, shopping, purchase },
         taps,
       )
       checkReads(sample, size + (flow === 'add' ? i : warm) + 1, taps, shopping)
