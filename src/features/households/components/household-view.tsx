@@ -1,12 +1,54 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+} from 'react'
 import type { ReactNode } from 'react'
 
 import styles from './pantry.module.css'
 
 export const HouseholdVisible = createContext(true)
+export const RecheckOnArrival = createContext<React.RefObject<boolean> | null>(null)
+
+// The loading boundary and the verified page must respond to the same events.
+export function watchHouseholdAccess(
+  hide: (status: 'paused' | 'offline') => void,
+  refresh: () => void,
+) {
+  if (!navigator.onLine) hide('offline')
+  else if (document.visibilityState === 'hidden') hide('paused')
+
+  const events = new AbortController()
+  const options = { signal: events.signal }
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState === 'hidden') hide('paused')
+      else refresh()
+    },
+    options,
+  )
+  window.addEventListener('offline', () => hide('offline'), options)
+  window.addEventListener('online', refresh, options)
+  window.addEventListener('focus', refresh, options)
+  window.addEventListener('pagehide', () => hide('paused'), options)
+  window.addEventListener(
+    'pageshow',
+    (event) => {
+      if (event.persisted) refresh()
+    },
+    options,
+  )
+  return () => events.abort()
+}
 
 type RefreshState =
   | { status: 'idle' | 'paused' | 'offline' | 'checking' | 'failed' }
@@ -24,9 +66,10 @@ export function HouseholdView({
   version: string
 }) {
   const router = useRouter()
+  const recheckRef = useContext(RecheckOnArrival)
   const content = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
-  const current = useRef({ scope, version })
+  const current = useRef({ scope, version, visible: false })
   const [retained, setRetained] = useState({ scope, children })
   const [state, setState] = useState<RefreshState>({ status: 'idle' })
   const [pending, startTransition] = useTransition()
@@ -41,8 +84,8 @@ export function HouseholdView({
   if (refreshed) setState({ status: 'idle' })
 
   useLayoutEffect(() => {
-    current.current = { scope: scope ?? retained.scope, version }
-  }, [retained.scope, scope, version])
+    current.current = { scope: scope ?? retained.scope, version, visible }
+  }, [retained.scope, scope, version, visible])
 
   const hide = useCallback((status: 'paused' | 'offline') => {
     request.current?.abort()
@@ -106,39 +149,21 @@ export function HouseholdView({
   }, [hide, loginPath, router])
 
   useLayoutEffect(() => {
-    const visibilityChanged = () => {
-      if (document.visibilityState === 'hidden') {
-        hide('paused')
-      } else {
-        void refresh()
-      }
-    }
-    const offline = () => hide('offline')
-    const pageHidden = () => hide('paused')
-    const pageShown = (event: PageTransitionEvent) => {
-      if (event.persisted) void refresh()
+    const stop = watchHouseholdAccess(hide, refresh)
+    if (recheckRef?.current && navigator.onLine && document.visibilityState === 'visible') {
+      recheckRef.current = false
+      void refresh()
     }
 
-    if (!navigator.onLine) offline()
-    else if (document.visibilityState === 'hidden') pageHidden()
-
-    document.addEventListener('visibilitychange', visibilityChanged)
-    window.addEventListener('offline', offline)
-    window.addEventListener('online', refresh)
-    window.addEventListener('focus', refresh)
-    window.addEventListener('pagehide', pageHidden)
-    window.addEventListener('pageshow', pageShown)
     return () => {
+      // Navigation can replace this page mid-check, before a loading boundary
+      // ever mounted. The incoming page must finish verifying access.
+      if (recheckRef && (request.current || !current.current.visible)) recheckRef.current = true
       request.current?.abort()
       request.current = null
-      document.removeEventListener('visibilitychange', visibilityChanged)
-      window.removeEventListener('offline', offline)
-      window.removeEventListener('online', refresh)
-      window.removeEventListener('focus', refresh)
-      window.removeEventListener('pagehide', pageHidden)
-      window.removeEventListener('pageshow', pageShown)
+      stop()
     }
-  }, [hide, refresh])
+  }, [hide, refresh, recheckRef])
 
   useEffect(() => {
     if (state.status !== 'refreshing' || !pending) return
@@ -172,7 +197,11 @@ export function HouseholdView({
       <div key={retained.scope} ref={content} hidden={!visible}>
         <HouseholdVisible value={visible}>{retained.children}</HouseholdVisible>
         <div className={styles.refresh}>
-          <button type="button" className="min-h-11 cursor-pointer text-sm underline" onClick={refresh}>
+          <button
+            type="button"
+            className="min-h-11 cursor-pointer text-sm underline"
+            onClick={refresh}
+          >
             Refresh household
           </button>
         </div>

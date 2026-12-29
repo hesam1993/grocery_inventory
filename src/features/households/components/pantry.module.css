@@ -67,11 +67,11 @@ body:has(.pantry),
 }
 .inner nav a {
   position: relative;
+  font-weight: 600;
   padding: 0 12px;
 }
 .inner nav a[aria-current] {
   color: #124b31;
-  font-weight: 700;
 }
 .inner nav a[aria-current]::after {
   content: '';
@@ -82,6 +82,9 @@ body:has(.pantry),
   border-radius: 10px;
 }
 .inner nav span {
+  min-width: calc(3ch + 16px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   padding: 2px 8px;
   border-radius: 16px;
   font-size: 13px;
@@ -180,6 +183,13 @@ body:has(.pantry),
     gap: 5px;
     font-size: 13px;
   }
+  .inner nav {
+    gap: 2px;
+  }
+  .inner nav span {
+    padding-inline: 4px;
+    min-width: calc(3ch + 8px);
+  }
   .inner nav a {
     padding-inline: 5px;
     font-size: 14px;
@@ -228,4 +238,40 @@ body:has(.pantry),
 .settings button:disabled {
   cursor: default;
   opacity: 0.6;
+}
+
+.inner a[aria-busy='true'] {
+  background: #def0da;
+  text-decoration: underline dotted;
+  text-underline-offset: 6px;
+}
+.pendingHouse {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+}
+.pendingHouse::before {
+  content: '';
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #e6ece5;
+}
+/* Reserve the same space when a private name gives way to a placeholder. */
+@media (min-width: 881px) {
+  .house,
+  .pendingHouse {
+    width: 244px;
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 680px) {
+  .pendingHouse::before {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+body:has([data-signing-out]) .bar {
+  display: none;
 }
