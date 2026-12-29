@@ -1,9 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { app, file, setup, size, warm } from './fixture.mjs'
-import { navigationMetrics, summarize } from './metrics.mjs'
-
-const routes = ['/inventory', '/shopping-list', '/activity', '/']
+import { navigationMetrics, routeName, routes, summarizeRows } from './metrics.mjs'
 
 // Runs before the document paints, and again from the capturing click listener.
 function install() {
@@ -64,14 +62,27 @@ async function profile(page) {
   await setup(page)
   await page.addInitScript(install)
   const prefetched = new Set()
+  const pending = new Set()
+  let lastActivity = 0
   let traffic = []
-  page.on('requestfinished', (req) => {
-    if (!['document', 'fetch', 'xhr'].includes(req.resourceType())) return
-    const path = new URL(req.url()).pathname
+  page.on('request', (req) => {
+    if (['document', 'fetch', 'xhr'].includes(req.resourceType())) pending.add(req)
+  })
+  page.on('requestfailed', (req) => {
+    if (pending.delete(req)) lastActivity = Date.now()
+  })
+  page.on('requestfinished', async (req) => {
+    if (!pending.has(req)) return
+    const path = routeName(req.url())
     const prefetch = !!req.headers()['next-router-prefetch']
-    if (prefetch) prefetched.add(path)
-    const { startTime, responseEnd } = req.timing()
-    traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
+    const response = await req.response()
+    if (response?.ok()) {
+      if (prefetch && routes.includes(path)) prefetched.add(path)
+      const { startTime, responseEnd } = req.timing()
+      traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
+    }
+    pending.delete(req)
+    lastActivity = Date.now()
   })
   async function visit(kind, path) {
     traffic = []
@@ -99,11 +110,15 @@ async function profile(page) {
       )
     const sample = await page.evaluate(() => window.sample)
     if (!sample) throw Error('destination unavailable')
-    // Let background link prefetch finish outside the timed UI window.
-    await page.waitForTimeout(300)
-    await page.waitForLoadState('networkidle')
+    // A previous document's networkidle state can survive a client transition.
+    const ready = Date.now()
+    lastActivity = ready
+    while (pending.size || Date.now() - lastActivity < 300) {
+      if (Date.now() - ready > 10000) throw Error('traffic did not settle')
+      await page.waitForTimeout(50)
+    }
     const browserSpans = traffic.map(([op, a, b]) => [
-      op === 'prefetch' ? op : op === path ? 'destination' : 'other',
+      op === path ? 'destination' : routes.includes(op) ? 'other' : op,
       a,
       b,
     ])
@@ -113,7 +128,7 @@ async function profile(page) {
       .filter(Boolean)
       .map((line) => JSON.parse(line))
     const metrics = navigationMetrics([...spans, ...browserSpans])
-    if (['focus', 'reconnect'].includes(kind) && !metrics.otherCalls)
+    if (['focus', 'reconnect'].includes(kind) && !metrics.accessCalls)
       throw Error('missing access check')
     if (kind === 'direct' && !metrics.membersCalls) throw Error('missing membership')
     return {
@@ -129,10 +144,7 @@ async function profile(page) {
     for (const path of routes) rows.get(path).push(await visit('link', path))
   }
   for (const [route, samples] of rows) {
-    const keys = new Set(samples.flatMap(Object.keys))
-    const metrics = Object.fromEntries(
-      [...keys].map((key) => [key, summarize(samples.map((s) => s[key] ?? 0))]),
-    )
+    const metrics = summarizeRows(samples)
     const noFetch = samples.filter((row) => row.noFetchAfterPrefetch).length
     console.log(JSON.stringify({ kind: 'link', route, size, warm, noFetch, metrics }))
   }
@@ -156,9 +168,13 @@ try {
 } catch (error) {
   console.error(
     'Profile failed',
-    ['destination unavailable', 'missing membership', 'missing access check', 'fixture'].includes(
-      error.message,
-    )
+    [
+      'destination unavailable',
+      'traffic did not settle',
+      'missing membership',
+      'missing access check',
+      'fixture',
+    ].includes(error.message)
       ? error.message
       : 'browser or server unavailable',
   )

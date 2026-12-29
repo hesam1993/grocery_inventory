@@ -99,16 +99,39 @@ export const pageReads = new Set([
   'read',
 ])
 
-export function navigationMetrics(spans) {
+export function operationMetrics(spans) {
   const result = {}
-  const reads = []
   for (const op of new Set(spans.map(([name]) => name))) {
     const times = intervals(spans, op)
     result[op] = wall(times)
     result[op + 'Calls'] = times.length
-    if (pageReads.has(op)) reads.push(...times)
   }
+  return result
+}
+
+export function navigationMetrics(spans) {
+  const result = operationMetrics(spans)
+  const reads = spans.filter(([op]) => pageReads.has(op)).map(([, a, b]) => [a, b])
   result.reads = wall(reads)
   result.readOverlap = reads.reduce((sum, [a, b]) => sum + b - a, 0) - result.reads
   return result
+}
+
+export function summarizeRows(rows) {
+  return Object.fromEntries(
+    [...new Set(rows.flatMap(Object.keys))].map((key) => [
+      key,
+      summarize(rows.map((row) => row[key] ?? 0)),
+    ]),
+  )
+}
+
+export const routes = ['/inventory', '/shopping-list', '/activity', '/']
+
+export function routeName(url) {
+  const { pathname, searchParams } = new URL(url)
+  searchParams.delete('_rsc')
+  if (searchParams.size) return 'other'
+  if (pathname === '/household-access') return 'access'
+  return routes.includes(pathname) ? pathname : 'other'
 }

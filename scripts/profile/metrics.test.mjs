@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { navigationMetrics, phases, summarize, wall } from './metrics.mjs'
+import { routeName, navigationMetrics, phases, summarize, wall } from './metrics.mjs'
 
 test('first observation is excluded from warm median and nearest-rank p95', () => {
   assert.deepEqual(
@@ -128,4 +128,11 @@ test('navigation separates concurrent reads from claims and nested server work',
   assert.equal(report.membersCalls, 1)
   assert.equal(report.claims, 2)
   assert.equal(report.navigation, 40)
+})
+
+test('only bare pantry destinations count as route prefetches', () => {
+  assert.equal(routeName('http://127.0.0.1/inventory?_rsc=test'), '/inventory')
+  assert.equal(routeName('http://127.0.0.1/inventory?stock=sample&_rsc=test'), 'other')
+  assert.equal(routeName('http://127.0.0.1/household-access'), 'access')
+  assert.equal(routeName('http://127.0.0.1/unrelated'), 'other')
 })

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { app, file, setup, size, warm } from './fixture.mjs'
-import { checkReads, intervals, mutations, phases, summarize, wall } from './metrics.mjs'
+import { checkReads, operationMetrics, mutations, phases, summarizeRows, wall } from './metrics.mjs'
 
 // Run in the browser. The first frame eligible to paint is a proxy for visual feedback.
 function observe({ name, count, shopping, purchase }) {
@@ -107,12 +107,7 @@ async function measure(page, button, expected, taps, mutation) {
   delete result.pendingFrames
   delete result.readyAt
   result.rows = spans.reduce((total, [, , , rows]) => total + (rows ?? 0), 0)
-  const all = [...spans, ...requests]
-  for (const op of new Set(all.map(([name]) => name))) {
-    const times = intervals(all, op)
-    result[op] = wall(times)
-    result[op + 'Calls'] = times.length
-  }
+  Object.assign(result, operationMetrics([...spans, ...requests]))
   if (!result.proxy || !result.household_session_is_valid) throw Error('missing server timings')
   result.browser = wall(requests.map(([, a, b]) => [a, b]))
   return { ...result, ...timings }
@@ -169,12 +164,7 @@ async function run(page) {
       checkReads(sample, size + (flow === 'add' ? i : warm) + 1, taps, shopping)
       rows.push(sample)
     }
-    const metrics = Object.fromEntries(
-      [...new Set(rows.flatMap(Object.keys))].map((k) => [
-        k,
-        summarize(rows.map((r) => r[k] ?? 0)),
-      ]),
-    )
+    const metrics = summarizeRows(rows)
     console.log(JSON.stringify({ flow, size, warm, metrics }))
   }
 }
