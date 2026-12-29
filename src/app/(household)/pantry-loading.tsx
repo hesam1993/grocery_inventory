@@ -1,5 +1,6 @@
 import { ShoppingBasket } from 'lucide-react'
 
+import { LoadingBar } from '@/src/features/households/components/pantry-navigation'
 import type { PantrySection } from '@/src/features/households/components/pantry-header'
 import pantry from '@/src/features/households/components/pantry.module.css'
 import styles from './pantry-loading.module.css'
@@ -16,19 +17,21 @@ export function PantryLoading({ section }: { section: PantrySection }) {
 
   return (
     <div className={pantry.pantry}>
-      <div className={pantry.bar} aria-hidden="true">
-        <div className={pantry.inner}>
-          <div className={pantry.brand}>
-            <ShoppingBasket size={34} strokeWidth={2.4} /> My Pantry
+      <LoadingBar section={section}>
+        <div className={pantry.bar} aria-hidden="true">
+          <div className={pantry.inner}>
+            <div className={pantry.brand}>
+              <ShoppingBasket size={34} strokeWidth={2.4} /> My Pantry
+            </div>
+            <div className={styles.links}>
+              <span />
+              <span />
+              <span />
+            </div>
+            <div className={styles.avatar} />
           </div>
-          <div className={styles.links}>
-            <span />
-            <span />
-            <span />
-          </div>
-          <div className={styles.avatar} />
         </div>
-      </div>
+      </LoadingBar>
       <div className={styles.content}>
         <div className={pantry.hero}>
           <p role="status" className={styles.message}>

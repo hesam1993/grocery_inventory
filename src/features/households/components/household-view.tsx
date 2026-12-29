@@ -1,12 +1,13 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
 import type { ReactNode } from 'react'
 
 import styles from './pantry.module.css'
 
 export const HouseholdVisible = createContext(true)
+export const RecheckOnArrival = createContext<React.RefObject<boolean> | null>(null)
 
 type RefreshState =
   | { status: 'idle' | 'paused' | 'offline' | 'checking' | 'failed' }
@@ -24,6 +25,7 @@ export function HouseholdView({
   version: string
 }) {
   const router = useRouter()
+  const recheckRef = useContext(RecheckOnArrival)
   const content = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
   const current = useRef({ scope, version })
@@ -121,6 +123,10 @@ export function HouseholdView({
 
     if (!navigator.onLine) offline()
     else if (document.visibilityState === 'hidden') pageHidden()
+    else if (recheckRef?.current) {
+      recheckRef.current = false
+      visibilityChanged()
+    }
 
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('offline', offline)
@@ -138,7 +144,7 @@ export function HouseholdView({
       window.removeEventListener('pagehide', pageHidden)
       window.removeEventListener('pageshow', pageShown)
     }
-  }, [hide, refresh])
+  }, [hide, refresh, recheckRef])
 
   useEffect(() => {
     if (state.status !== 'refreshing' || !pending) return

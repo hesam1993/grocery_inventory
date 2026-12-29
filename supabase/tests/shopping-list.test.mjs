@@ -395,6 +395,7 @@ async function pantryResponseGate(t) {
     pause(path) {
       hold = { path, paused: Promise.withResolvers(), ...Promise.withResolvers() }
     },
+    paused: () => hold.paused.promise,
     async release() {
       await hold.paused.promise
       hold.resolve()
@@ -432,7 +433,8 @@ test(
             (el) => visible(el) && el.textContent.startsWith('Loading '),
           )
           const headers = [...document.querySelectorAll('header')].filter(visible)
-          if (headers.length !== (status ? 0 : 1)) window.flashes.add('unexpected header')
+          if (headers.length > 1 || (!status && !headers.length))
+            window.flashes.add('unexpected header')
           if (status) {
             const box = status.getBoundingClientRect()
             const hero = status.parentElement.getBoundingClientRect()
@@ -463,14 +465,21 @@ test(
             assert.deepEqual(await page.evaluate(() => [...window.flashes]), [])
             assert.equal(await status.count(), 1)
             assert.equal(await status.innerText(), 'Loading ' + destination + '…')
-            assert.equal(await page.locator('header:visible, main:visible, nav:visible').count(), 0)
+            assert.equal(await page.locator('main:visible').count(), 0)
+            assert.equal(await page.locator('header:visible').count(), direct ? 0 : 1)
+            if (!direct) {
+              assert.equal(await page.locator('header [aria-busy=true]').getAttribute('href'), path)
+              assert.equal(await page.locator('header [aria-current]').count(), 0)
+            }
             assert.doesNotMatch(
               await page.locator('body').innerText(),
               /Private beans|Shopping tests|Pantry Member|\d/,
             )
             assert.equal(
               await page
-                .locator('a:visible,button:visible,input:visible,[tabindex="0"]:visible')
+                .locator(
+                  'a:visible:not(header a),button:visible,input:visible,[tabindex="0"]:visible',
+                )
                 .count(),
               0,
             )
@@ -494,6 +503,114 @@ test(
         }
       }
     }
+  },
+)
+
+test(
+  'pantry navigation survives an interrupted destination and history changes',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Beans', 'Pantry')
+    const gate = await pantryResponseGate(t)
+    for (const width of [320, 1366]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(gate.origin + '/inventory', { waitUntil: 'networkidle' })
+      const header = page.getByRole('banner')
+      const link = (path) => header.locator(`a[href="${path}"]`)
+      const current = async (path) => {
+        await link(path).and(page.locator('[aria-current="page"]')).waitFor()
+        assert.equal(await header.locator('[aria-busy=true]').count(), 0)
+        assert.equal(await header.count(), 1)
+        assert.equal(new URL(page.url()).pathname, path)
+      }
+      await current('/inventory')
+      const nav = await page.getByRole('navigation', { name: 'Household' }).elementHandle()
+      const before = await nav.boundingBox()
+      gate.pause('/activity')
+      await link('/activity').press('Enter')
+      await page.getByText('Loading activity…').waitFor()
+      assert.ok(await nav.isVisible(), 'The original navigation must stay mounted')
+      assert.deepEqual(await nav.boundingBox(), before)
+      assert.ok(await link('/activity').evaluate((el) => el === document.activeElement))
+      assert.equal(await link('/activity').getAttribute('aria-busy'), 'true')
+      assert.equal(await link('/activity').getAttribute('aria-current'), null)
+      await link('/shopping-list').press('Enter')
+      await page.getByRole('button', { name: 'Bought Beans' }).waitFor()
+      await current('/shopping-list')
+      await gate.release()
+      await page.waitForLoadState('networkidle')
+      await current('/shopping-list')
+      assert.ok(await nav.isVisible())
+      await link('/').click()
+      await current('/')
+      await page.goBack()
+      await current('/shopping-list')
+      await page.goForward()
+      await current('/')
+    }
+  },
+)
+
+test(
+  'pantry navigation rechecks membership if focus returns during a slow response',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member } = await pantryBrowser(t)
+    const gate = await pantryResponseGate(t)
+    await page.goto(gate.origin + '/inventory', { waitUntil: 'networkidle' })
+    gate.pause('/activity')
+    await page.getByRole('link', { name: 'Activity', exact: true }).click()
+    await page.getByText('Loading activity…').waitFor()
+    await gate.paused()
+    await changeMembership(owner, member, 'remove')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await gate.release()
+    await page.getByRole('heading', { name: 'Create a household' }).waitFor()
+    assert.equal(await page.getByRole('banner').count(), 0)
+  },
+)
+
+test('pantry navigation hides household information during sign-out', chromeOnly, async (t) => {
+  const { page } = await pantryBrowser(t)
+  await page.goto(app, { waitUntil: 'networkidle' })
+  const release = Promise.withResolvers()
+  await page.route('**/*', async (route) => {
+    if (route.request().method() === 'POST') await release.promise
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Manage', exact: true }).click()
+  const { button } = managementDialog(page)
+  await button('Account').click()
+  await button('Logout').click()
+  await button('Signing out…').waitFor()
+  assert.equal(await page.locator('header:visible').count(), 0)
+  release.resolve()
+  await page.waitForURL(/\/login/)
+})
+
+test(
+  'pantry navigation recovers from a failed destination fetch without stale selection',
+  chromeOnly,
+  async (t) => {
+    const { page } = await pantryBrowser(t)
+    await page.goto(app + '/inventory', { waitUntil: 'networkidle' })
+    let failed = false
+    await page.route('**/activity*', async (route) => {
+      const headers = route.request().headers()
+      if (!failed && headers.rsc && !headers['next-router-prefetch']) {
+        failed = true
+        return route.abort()
+      }
+      await route.continue()
+    })
+    await page.locator('header a[href="/activity"]').click()
+    // Next recovers a failed RSC request with a document navigation.
+    await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor()
+    assert.ok(failed)
+    assert.equal(await page.locator('header:visible').count(), 1)
+    assert.equal(await page.locator('header [aria-current=page]').getAttribute('href'), '/activity')
+    assert.equal(await page.locator('header [aria-busy=true]').count(), 0)
   },
 )
 
@@ -1583,6 +1700,7 @@ test('two pantry sessions recheck stock and access on reconnect', chromeOnly, as
     await browserPage.context().setOffline(true)
     await browserPage.getByText(/offline. Reconnect/).waitFor()
     assert.equal(await browserPage.getByRole('main').count(), 0)
+    assert.equal(await browserPage.getByRole('banner').count(), 0)
   }
   await second.goto(app + '/shopping-list', { waitUntil: 'networkidle' })
   await second.getByText('All stocked up').waitFor()
@@ -1606,10 +1724,12 @@ test('two pantry sessions recheck stock and access on reconnect', chromeOnly, as
   await dialog.getByLabel('Amount bought (each)').fill('6')
   await button('Confirm purchase').click()
   await page.getByText('All stocked up').waitFor()
+  await link('Shopping list (0)').waitFor()
   await second.getByRole('button', { name: 'Refresh household' }).click()
   await second.getByText('All stocked up').waitFor()
   await button('Undo').click()
   await bought.waitFor()
+  await link('Shopping list (1)').waitFor()
   await link('Activity').click()
   await link('Undid stock change for Eggs').click()
   await page.getByRole('heading', { name: 'Stock history' }).waitFor()

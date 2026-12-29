@@ -10,7 +10,7 @@ export function LogoutButton() {
   const [state, formAction, pending] = useActionState(logout, initialState)
 
   return (
-    <form action={formAction}>
+    <form action={formAction} data-signing-out={pending || undefined}>
       <button type="submit" disabled={pending}>
         {pending ? 'Signing out…' : 'Logout'}
       </button>
