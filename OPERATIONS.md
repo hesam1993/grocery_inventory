@@ -397,7 +397,7 @@ The same `PROFILE_WARM` and `PROFILE_PRODUCTS` options as the save profiler appl
 
 #### Local baseline, 2026-12-29
 
-Commit `746f87d`, Next 16.5.2 Webpack production server, Node 26.13.0 (installed locally, outside the README’s recommended 22/24 versions), headless Chrome 159.0.8154.113 at 1366 × 900 on macOS arm64. One synthetic Owner, ten Products on both lists. Local Chrome, Next and Docker Supabase over loopback without throttling. Fresh browser context with default caching. Each cell below gives first link / warm median / warm p95 in ms, one first and 20 warm observations per route.
+Commit `746f87d` (identical profiler on PR branch at `bc6d55d`), Next 16.5.2 Webpack production server, Node 26.13.0 (installed locally, outside the README’s recommended 22/24 versions), headless Chrome 159.0.8154.113 at 1366 × 900 on macOS arm64. One synthetic Owner, ten Products on both lists. Local Chrome, Next and Docker Supabase over loopback without throttling. Fresh browser context with default caching. Each cell below gives first link / warm median / warm p95 in ms, one first and 20 warm observations per route.
 
 | Destination | Feedback | Full-page fallback | Usable | Destination request |
 | --- | --- | --- | --- | --- |
