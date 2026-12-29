@@ -9,6 +9,7 @@ import { CreateHouseholdForm } from '@/src/features/households/components/create
 import { HouseholdInvitations } from '@/src/features/households/components/household-invitations'
 import { RenameHouseholdForm } from '@/src/features/households/components/rename-household-form'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
+import { PantryLoading } from '@/src/app/(household)/pantry-loading'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { ReminderSettings } from '@/src/features/reminders/reminder-settings'
 import { ProductSummary } from '@/src/features/products/product-summary'
@@ -20,13 +21,7 @@ import styles from './dashboard.module.css'
 
 export default function HomePage() {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="p-6">
-          Loading your dashboard…
-        </p>
-      }
-    >
+    <Suspense fallback={<PantryLoading section="dashboard" />}>
       <VerifiedHousehold>
         <Dashboard />
       </VerifiedHousehold>

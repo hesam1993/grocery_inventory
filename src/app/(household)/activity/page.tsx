@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { z } from 'zod'
 
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
+import { PantryLoading } from '@/src/app/(household)/pantry-loading'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { historyLimit, historyPage } from '@/src/features/products/history-page'
@@ -11,7 +12,7 @@ import { activityTitle, dateTime, type Entry } from '@/src/features/products/act
 
 export default function ActivityPage({ searchParams }: PageProps<'/activity'>) {
   return (
-    <Suspense fallback={<p className="p-6">Loading activity…</p>}>
+    <Suspense fallback={<PantryLoading section="activity" />}>
       <VerifiedHousehold>
         <PantryPage section="activity">
           <Activity searchParams={searchParams} />

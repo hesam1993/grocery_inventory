@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { z } from 'zod'
 
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
+import { PantryLoading } from '@/src/app/(household)/pantry-loading'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductForm, type ProductSettings } from '@/src/features/products/product-form'
@@ -20,13 +21,7 @@ const productId = z.coerce.number().int().positive()
 
 export default function InventoryPage({ searchParams }: PageProps<'/inventory'>) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="p-6">
-          Loading inventory…
-        </p>
-      }
-    >
+    <Suspense fallback={<PantryLoading section="inventory" />}>
       <VerifiedHousehold>
         <Inventory searchParams={searchParams} />
       </VerifiedHousehold>
