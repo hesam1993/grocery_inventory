@@ -79,7 +79,8 @@ function observe({ name, count, shopping }) {
           const elapsed = now - start
           const pending = [...document.querySelectorAll('button:disabled,[role=status]')].some(
             (el) =>
-              ['Saving…', 'Updating stock…'].includes(el.textContent.trim()) &&
+              (el.textContent.trim() === 'Saving…' ||
+                (el.ariaLabel === name && el.textContent.startsWith('Pending '))) &&
               visible(el) &&
               el.getBoundingClientRect().top < innerHeight &&
               el.getBoundingClientRect().bottom > 0,
@@ -155,6 +156,7 @@ async function measure(page, button, expected, taps) {
     .map((line) => JSON.parse(line))
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
   const timings = phases(spans, taps)
+  if (timings.preflightSessionCalls) throw Error('unexpected preflight session')
   const lastWrite = spans.findLast(([op]) => mutations.has(op))
   const writeEnd = Number(process.env.PROFILE_START) + lastWrite[2]
   result.afterWrite = result.readyAt - writeEnd
@@ -244,6 +246,7 @@ try {
       'missing server timings',
       'incomplete action',
       'ambiguous session',
+      'unexpected preflight session',
     ].includes(error.message)
       ? error.message
       : 'browser or server unavailable',

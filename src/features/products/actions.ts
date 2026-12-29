@@ -4,15 +4,20 @@ import { revalidatePath } from 'next/cache'
 import { redirect, RedirectType } from 'next/navigation'
 import { z } from 'zod'
 
-import { getVerifiedClaims } from '@/src/features/auth/session'
+import {
+  getVerifiedClaims,
+  isRejectedSession,
+  matchesProductActor,
+} from '@/src/features/auth/session'
 import { createClient } from '@/src/lib/supabase/server'
 
 import { parseQuantity, stockUnits } from './stock-units'
 
 export type ProductActionResult =
   | { status: 'idle' }
-  | { status: 'saved' }
-  | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
+  | { status: 'saved'; quantity: string }
+  | { status: 'error'; message: string; quantity?: string }
+  | { status: 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
@@ -46,11 +51,6 @@ const unconfirmed: ProductActionResult = {
   message: 'We could not confirm the save. Retry to check the same request.',
 }
 
-async function matchesSession(formData: FormData) {
-  const claims = await getVerifiedClaims()
-  return claims && claims.sub === formData.get('actorId')
-}
-
 const sessionExpired: ProductActionResult = {
   status: 'session-expired',
   message: 'Sign in with the account that opened this form, then retry here.',
@@ -64,7 +64,7 @@ function revalidateProductViews() {
 }
 
 export async function saveProduct(formData: FormData): Promise<ProductActionResult> {
-  if (!(await matchesSession(formData))) {
+  if (!(await matchesProductActor(formData.get('actorId')))) {
     return sessionExpired
   }
 
@@ -139,6 +139,7 @@ export async function saveProduct(formData: FormData): Promise<ProductActionResu
         p_opening_quantity: quantity.text,
       })
 
+  if (isRejectedSession(error)) return sessionExpired
   if (error?.code === 'P1803') {
     return {
       status: 'review',
@@ -178,7 +179,11 @@ async function recordMovement(
   amount: string,
 ) {
   const supabase = await createClient()
-  const { error, status } = await supabase.rpc('record_stock_movement', {
+  const {
+    data: quantity,
+    error,
+    status,
+  } = await supabase.rpc('record_stock_movement', {
     p_household_id: request.householdId,
     p_product_id: request.productId,
     p_movement_type: movement,
@@ -187,26 +192,33 @@ async function recordMovement(
     p_expected_version: movement === 'correction' ? request.version : undefined,
     p_request_id: request.requestId,
   })
-  return { error, uncertain: error && (status === 0 || status >= 500) }
+  return { quantity, error, uncertain: error && (status === 0 || status >= 500) }
 }
 
 export async function stepStock(input: unknown): Promise<ProductActionResult> {
   const request = stepSubmission.safeParse(input)
   if (!request.success) return rejected('Reload inventory before changing stock.')
-  const claims = await getVerifiedClaims()
-  if (claims?.sub !== request.data.actorId) return sessionExpired
+  if (!(await matchesProductActor(request.data.actorId))) return sessionExpired
 
-  const { error, uncertain } = await recordMovement(request.data, request.data.movement, 'step')
+  const { quantity, error, uncertain } = await recordMovement(
+    request.data,
+    request.data.movement,
+    'step',
+  )
   if (uncertain) return unconfirmed
+  if (isRejectedSession(error)) return sessionExpired
   if (error?.code === '42501') return rejected('Product unavailable. Check your household access.')
   revalidateProductViews()
-  if (error?.code === 'P1802') return rejected('Already out of stock.')
+  if (error?.code === 'P1802') {
+    return { status: 'error', message: 'Already out of stock.', quantity: error.details }
+  }
   if (error) return rejected('Stock could not be changed. Review the product and try again.')
-  return { status: 'saved' }
+  if (quantity === null) return unconfirmed
+  return { status: 'saved', quantity }
 }
 
 export async function changeStock(formData: FormData): Promise<ProductActionResult> {
-  if (!(await matchesSession(formData))) {
+  if (!(await matchesProductActor(formData.get('actorId')))) {
     return sessionExpired
   }
 
@@ -227,6 +239,7 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
 
   const { error, uncertain } = await recordMovement(submission.data, movement.data, amount.text)
   if (uncertain) return unconfirmed
+  if (isRejectedSession(error)) return sessionExpired
   if (error?.code === 'P1902') {
     return { status: 'review', message: 'Restore this product before recording stock.' }
   }
@@ -252,7 +265,8 @@ export async function changeStock(formData: FormData): Promise<ProductActionResu
 }
 
 export async function changeProductArchive(formData: FormData): Promise<ProductActionResult> {
-  if (!(await matchesSession(formData))) {
+  const claims = await getVerifiedClaims()
+  if (!claims || claims.sub !== formData.get('actorId')) {
     return sessionExpired
   }
 
