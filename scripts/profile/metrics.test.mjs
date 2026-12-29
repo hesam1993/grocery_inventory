@@ -91,3 +91,24 @@ test('a protected write needs no separate session RPC before the mutation', () =
   assert.equal(result.preflightSessionCalls, 0)
   assert.equal(result.beforeWrite, 5)
 })
+
+test('a product edit cannot count as the third stock tap acknowledgment', () => {
+  const spans = [
+    ['action', 0, 30],
+    ['record_stock_movement', 5, 9],
+    ['action', 10, 40],
+    ['record_stock_movement', 15, 19],
+    ['action', 20, 50],
+    ['edit_product_with_stock', 25, 29],
+  ]
+  assert.throws(() => phases(spans, 3), /missing acknowledgment/)
+})
+
+test('a single Restock must also match its stock movement RPC', () => {
+  const spans = [
+    ['action', 0, 30],
+    ['edit_product_with_stock', 5, 9],
+  ]
+  assert.throws(() => phases(spans, 1, 'record_stock_movement'), /missing acknowledgment/)
+  assert.equal(phases(spans, 1, 'edit_product_with_stock').beforeWrite, 5)
+})
