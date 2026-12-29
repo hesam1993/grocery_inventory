@@ -53,6 +53,17 @@ export function ProductList({
   section: 'inventory' | 'shopping' | 'archive'
 }) {
   const steps = useStockSteps()
+  const controls = (product: Product) => (
+    <StockControls
+      product={product}
+      {...steps.preview(product)}
+      onStep={
+        stockContext && !steps.paused
+          ? (movement) => steps.tap(stockContext, product, movement)
+          : undefined
+      }
+    />
+  )
   const [grid] = useContext(ProductView)
   const [criteria, setCriteria] = useState(initial)
   const search = useRef<HTMLInputElement>(null)
@@ -67,12 +78,23 @@ export function ProductList({
   )
   const { query, category, status } = criteria
   const term = query.trim().toLowerCase()
-  const visible = products.filter(
+  const matches = products.filter(
     (product) =>
       (!category || product.category === category) &&
       (status === 'all' || product.status === status) &&
       product.name.toLowerCase().includes(term),
   )
+
+  // Keep the current filters stable until the full row arrives. An RPC receipt
+  // gives us a balance, but no updated badge or suggested purchase.
+  const visible = steps.receipts?.size
+    ? matches.map((product) => {
+        const quantity = steps.receipts?.get(product.id)
+        return quantity === undefined
+          ? product
+          : { ...product, quantity, status: null, suggested_quantity: null }
+      })
+    : matches
 
   const [lastSave, setLastSave] = useState(savedId)
   if (savedId !== lastSave) {
@@ -80,9 +102,21 @@ export function ProductList({
     if (savedId && !visible.some((product) => product.id === savedId)) setCriteria(initial)
   }
 
+  const feedback = steps.message && (
+    <div className={styles.feedback} role="alert">
+      {steps.message}
+      {steps.retry && (
+        <button type="button" onClick={steps.retry}>
+          Retry change
+        </button>
+      )}
+    </div>
+  )
+
   if (!products.length)
     return (
       <div className={styles.empty}>
+        {feedback}
         {!archived && <ViewControls />}
         <ShoppingBasket size={34} aria-hidden />
         {shopping ? (
@@ -166,34 +200,26 @@ export function ProductList({
           </button>
         </div>
       ) : shopping ? (
-        <ShoppingRows layout={layout} products={visible} />
+        <ShoppingRows controls={controls} layout={layout} products={visible} />
       ) : (
-        <InventoryRows
-          layout={layout}
-          products={visible}
-          archived={archived}
-          onStep={
-            stockContext && !steps.retry
-              ? (product, movement) => steps.tap(stockContext, product, movement)
-              : undefined
-          }
-        />
+        <InventoryRows layout={layout} products={visible} archived={archived} controls={controls} />
       )}
-      {steps.message && (
-        <div className={styles.feedback} role={steps.error ? 'alert' : 'status'}>
-          {steps.message}
-          {steps.retry && (
-            <button type="button" onClick={steps.retry}>
-              Retry change
-            </button>
-          )}
-        </div>
-      )}
+      {feedback}
     </>
   )
 }
 
-function ShoppingRows({ products, layout }: { products: Product[]; layout: string }) {
+type Controls = (product: Product) => React.ReactNode
+
+function ShoppingRows({
+  products,
+  layout,
+  controls,
+}: {
+  products: Product[]
+  layout: string
+  controls: Controls
+}) {
   const router = useRouter()
   return (
     <div className="space-y-6">
@@ -210,6 +236,7 @@ function ShoppingRows({ products, layout }: { products: Product[]; layout: strin
                     {product.suggested_quantity != null &&
                       ` · Suggested purchase: ${product.suggested_quantity} ${product.unit}`}
                   </ProductSummary>
+                  {controls(product)}
                   <button
                     type="button"
                     aria-haspopup="dialog"
@@ -234,9 +261,9 @@ function InventoryRows({
   products,
   archived,
   layout,
-  onStep,
+  controls,
 }: {
-  onStep?: (product: Product, movement: StepMovement) => void
+  controls: Controls
   products: Product[]
   archived: boolean
   layout: string
@@ -252,31 +279,13 @@ function InventoryRows({
           >
             {product.category}
           </ProductSummary>
-          <div className={styles.quantity}>
-            {!archived && (
-              <button
-                type="button"
-                aria-label={`Consume ${product.name}`}
-                disabled={!onStep || Number(product.quantity) === 0}
-                onClick={() => onStep?.(product, 'consume')}
-              >
-                <Minus size={17} aria-hidden />
-              </button>
-            )}
-            <span>
+          {archived ? (
+            <div className={styles.quantity}>
               {product.quantity} {product.unit}
-            </span>
-            {!archived && (
-              <button
-                type="button"
-                aria-label={`Restock ${product.name}`}
-                disabled={!onStep}
-                onClick={() => onStep?.(product, 'restock')}
-              >
-                <Plus size={17} aria-hidden />
-              </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            controls(product)
+          )}
           <Link
             href={`/inventory?stock=${product.id}`}
             aria-label={
@@ -326,6 +335,47 @@ function ViewControls() {
         onClick={() => setGrid(false)}
       >
         <List size={19} aria-hidden />
+      </button>
+    </div>
+  )
+}
+
+function StockControls({
+  product,
+  pending,
+  projected,
+  onStep,
+}: {
+  product: Product
+  pending?: string
+  projected?: string
+  onStep?: (movement: StepMovement) => void
+}) {
+  return (
+    <div className={styles.quantity}>
+      <button
+        type="button"
+        aria-label={`Consume ${product.name}`}
+        disabled={!onStep || Number(projected ?? product.quantity) === 0}
+        onClick={() => onStep?.('consume')}
+      >
+        <Minus size={17} aria-hidden />
+      </button>
+      <div>
+        <span>
+          {product.quantity} {product.unit}
+        </span>
+        <small className={styles.pending} role="status" aria-label={product.name}>
+          {pending}
+        </small>
+      </div>
+      <button
+        type="button"
+        aria-label={`Restock ${product.name}`}
+        disabled={!onStep}
+        onClick={() => onStep?.('restock')}
+      >
+        <Plus size={17} aria-hidden />
       </button>
     </div>
   )

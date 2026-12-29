@@ -15,8 +15,9 @@ import { parseQuantity, stockUnits } from './stock-units'
 
 export type ProductActionResult =
   | { status: 'idle' }
-  | { status: 'saved' }
-  | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
+  | { status: 'saved'; quantity: string }
+  | { status: 'error'; message: string; quantity?: string }
+  | { status: 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
@@ -178,7 +179,11 @@ async function recordMovement(
   amount: string,
 ) {
   const supabase = await createClient()
-  const { error, status } = await supabase.rpc('record_stock_movement', {
+  const {
+    data: quantity,
+    error,
+    status,
+  } = await supabase.rpc('record_stock_movement', {
     p_household_id: request.householdId,
     p_product_id: request.productId,
     p_movement_type: movement,
@@ -187,7 +192,7 @@ async function recordMovement(
     p_expected_version: movement === 'correction' ? request.version : undefined,
     p_request_id: request.requestId,
   })
-  return { error, uncertain: error && (status === 0 || status >= 500) }
+  return { quantity, error, uncertain: error && (status === 0 || status >= 500) }
 }
 
 export async function stepStock(input: unknown): Promise<ProductActionResult> {
@@ -195,14 +200,21 @@ export async function stepStock(input: unknown): Promise<ProductActionResult> {
   if (!request.success) return rejected('Reload inventory before changing stock.')
   if (!(await matchesProductActor(request.data.actorId))) return sessionExpired
 
-  const { error, uncertain } = await recordMovement(request.data, request.data.movement, 'step')
+  const { quantity, error, uncertain } = await recordMovement(
+    request.data,
+    request.data.movement,
+    'step',
+  )
   if (uncertain) return unconfirmed
   if (isRejectedSession(error)) return sessionExpired
   if (error?.code === '42501') return rejected('Product unavailable. Check your household access.')
   revalidateProductViews()
-  if (error?.code === 'P1802') return rejected('Already out of stock.')
+  if (error?.code === 'P1802') {
+    return { status: 'error', message: 'Already out of stock.', quantity: error.details }
+  }
   if (error) return rejected('Stock could not be changed. Review the product and try again.')
-  return { status: 'saved' }
+  if (quantity === null) return unconfirmed
+  return { status: 'saved', quantity }
 }
 
 export async function changeStock(formData: FormData): Promise<ProductActionResult> {

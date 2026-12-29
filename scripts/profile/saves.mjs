@@ -79,7 +79,8 @@ function observe({ name, count, shopping }) {
           const elapsed = now - start
           const pending = [...document.querySelectorAll('button:disabled,[role=status]')].some(
             (el) =>
-              ['Saving…', 'Updating stock…'].includes(el.textContent.trim()) &&
+              (el.textContent.trim() === 'Saving…' ||
+                (el.ariaLabel === name && el.textContent.startsWith('Pending '))) &&
               visible(el) &&
               el.getBoundingClientRect().top < innerHeight &&
               el.getBoundingClientRect().bottom > 0,

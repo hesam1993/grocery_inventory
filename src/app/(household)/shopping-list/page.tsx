@@ -101,7 +101,7 @@ async function ShoppingList({ searchParams }: Pick<PageProps<'/shopping-list'>, 
       >
         <Link href="/inventory">View inventory</Link>
       </PantryHero>
-      <ProductList section="shopping" products={products} />
+      <ProductList section="shopping" products={products} stockContext={{ householdId, actorId }} />
       {restock !== undefined &&
         (product ? (
           <StockForm
