@@ -155,6 +155,7 @@ async function measure(page, button, expected, taps) {
     .map((line) => JSON.parse(line))
   if (requests.filter(([op]) => op === 'post').length !== taps) throw Error('missing browser post')
   const timings = phases(spans, taps)
+  if (timings.preflightSessionCalls) throw Error('unexpected preflight session')
   const lastWrite = spans.findLast(([op]) => mutations.has(op))
   const writeEnd = Number(process.env.PROFILE_START) + lastWrite[2]
   result.afterWrite = result.readyAt - writeEnd
@@ -244,6 +245,7 @@ try {
       'missing server timings',
       'incomplete action',
       'ambiguous session',
+      'unexpected preflight session',
     ].includes(error.message)
       ? error.message
       : 'browser or server unavailable',

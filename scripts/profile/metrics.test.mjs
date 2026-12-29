@@ -78,3 +78,16 @@ test('rejects a render check overlapping a later tap with ambiguous session timi
     /ambiguous session/,
   )
 })
+
+test('a protected write needs no separate session RPC before the mutation', () => {
+  const result = phases(
+    [
+      ['action', 0, 30],
+      ['record_stock_movement', 5, 10],
+      ['household_session_is_valid', 12, 16],
+    ],
+    1,
+  )
+  assert.equal(result.preflightSessionCalls, 0)
+  assert.equal(result.beforeWrite, 5)
+})

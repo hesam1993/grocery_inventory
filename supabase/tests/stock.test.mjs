@@ -924,3 +924,62 @@ test('Undo archives only the new product, keeps attributed history and revokes a
   assert.equal(await undo(guest, houseId, action.token), 'unavailable')
   assert.equal((await readProduct(owner.supabase, first)).quantity, '2.125')
 })
+
+test('revoked sessions and former members cannot create, edit or step stock', async () => {
+  const owner = await person('Owner')
+  const houseId = await household(owner)
+  const args = await productArgs(owner, houseId)
+  const id = await checked(owner.supabase.rpc('create_product_with_stock', args))
+  const original = await readProduct(owner.supabase, id)
+  const entries = await history(owner.supabase, id)
+  for (const revoke of [true, false]) {
+    const guest = await member(owner)
+    const { supabase } = guest
+    if (revoke) {
+      const { session } = await checked(supabase.auth.getSession())
+      assert.ifError(
+        (await client(adminKey).auth.admin.signOut(session.access_token, 'local')).error,
+      )
+    } else {
+      const membership = await checked(
+        supabase.from('members').select('id').eq('user_id', guest.id).single(),
+      )
+      await checked(
+        supabase.rpc('change_household_membership', {
+          p_membership_id: membership.id,
+          p_change: 'leave',
+        }),
+      )
+    }
+    const results = [
+      await supabase.rpc('create_product_with_stock', {
+        ...args,
+        p_name: 'Extra',
+        p_request_id: randomUUID(),
+      }),
+      await supabase.rpc('edit_product_with_stock', {
+        p_household_id: houseId,
+        p_product_id: id,
+        p_name: 'New name',
+        p_category_id: args.p_category_id,
+        p_unit: 'kg',
+        p_expected_unit: 'kg',
+        p_expected_version: original.stock_version,
+        p_quantity: '4',
+        p_replenish: false,
+        p_request_id: randomUUID(),
+      }),
+      await record(supabase, movement(houseId, id, 'consume', 'step', { p_expected_unit: 'kg' })),
+    ]
+    for (const { error } of results) {
+      assert.equal(error?.code, '42501')
+      if (revoke) assert.equal(error.message, 'A current sign-in is required')
+    }
+    assert.deepEqual(
+      await checked(owner.supabase.from('products').select('id,name').eq('house_id', houseId)),
+      [{ id, name: 'Rice' }],
+    )
+    assert.deepEqual(await readProduct(owner.supabase, id), original)
+    assert.deepEqual(await history(owner.supabase, id), entries)
+  }
+})

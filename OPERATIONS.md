@@ -230,7 +230,7 @@ This opt-in mode runs the benchmark instead of the integration suite. For a smok
 - Browser `post` and `get` cover fetch/XHR traffic started during the sample through response completion. `browser` merges intersecting intervals. A stream can finish after the UI changes. Server `action` and `navigation` time Inventory and Shopping list POST and GET requests until response finish. `overlap` is their intersection. With a Server Action redirect, Next fetches the destination internally during the POST. This registers as server `navigation` with no browser `get`.
 - `afterWrite` estimates time from the final mutation response trailers to the first usable frame. Chrome and Node use their high-resolution time origins on the same host. This includes any gap between the last visible Saving frame and the usable frame. `pendingAfterWrite` counts only intervals from a visible pending frame to the next sampled frame, clipped to start at the last write response. `rows` sums Product and Shopping list rows using PostgREST Content-Range, excluding HEAD counts. Each sample checks for one membership lookup and one complete list traversal per write, with no editor or history reads. The fixture starts with 10 or 1,001 Products and keeps every Product on the list.
 - The profiling-only Node preload times Next's middleware span (`proxy`, including the proxy claims check) and Supabase HTTP calls through response trailers. `beforeWrite` includes the proxy, action setup and session validation. `preflightSession` isolates the session RPC inside this window. Total session RPCs also include rendering. Mutation timings include transport and database work. `refresh` is the POST's remaining server render and streaming window after the mutation response, including data reads and framework overhead. It is an upper bound on render work. `backend` merges all Supabase calls across requests. Concurrent requests and nested stages must not be added together.
-- Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. The current action path has one pre-write session RPC per mutation. The profiler rejects ambiguous samples if it cannot isolate exactly one such call in each window. Revisit this guard if #60 changes that contract. No application instrumentation runs in a normal deployment.
+- Check the preload after Next or Node upgrades. It uses Next's bundled OpenTelemetry API and Node HTTP and Undici diagnostics channels. Time windows assume an otherwise idle, single-browser server. Automatic prefetch can contribute calls. The profiler rejects standalone session RPCs before a mutation and still requires the session check during rendering. No application instrumentation runs in a normal deployment.
 
 ### Baseline for #59
 
@@ -319,3 +319,24 @@ In the final form traces the internal destination GET took 26.9–29.8 ms at the
 - **#61 — Per-Product feedback.** Three rapid taps take 66.4 ms at the median and 82.5 ms at p95 to confirm. Their three server responses overlap by 38.3 ms in aggregate (sum of POST durations less their union). The 49.6 ms render and stream window overlaps later writes. Despite a fast shared message, the row itself has no pending indicator. Target row-specific feedback by the next paint for each accepted tap, p95 within 33 ms at 60 Hz with the response held open. Keep final confirmed stock and history authoritative. Target a warm p95 under 75 ms for burst confirmation after the other improvements.
 
 Use these as local comparison targets. The sample size is small and the server already handled setup requests. The browser and app measurements cannot isolate database CPU or lock waits. Collect multiple runs before treating small differences as improvements.
+
+### Product write results for #60
+
+Product saves, stock forms and taps check the submitted actor against signed claims. PostgREST runs `private.enforce_household_session` in the same request as the mutation. The mutation checks and locks membership for `auth.uid()` before receipt replay. Keep the authenticator's `pgrst.db_pre_request` setting and run the revoked-session integration test when changing that hook. Read, archive and Undo checks are unchanged.
+
+Compared with `7725092` using the local #59 production procedure, 10 starting Products and 20 warm samples per flow. Each write still makes one mutation RPC and one render session RPC. Standalone session calls fell from one to zero per write (three to zero per burst). The browser still makes one POST per write.
+
+| Flow | Median before write, ms (old → new) | Confirmation median / p95, ms (old → new) |
+| --- | --- | --- |
+| Add | 11.0 → 5.1 | 51.2 / 65.0 → 49.0 / 64.9 |
+| Rename | 11.1 → 4.4 | 51.3 / 96.4 → 48.1 / 64.7 |
+| Stock form | 11.4 → 4.2 | 54.4 / 64.9 → 51.1 / 64.4 |
+| Single tap | 7.1 → 4.1 | 32.1 / 48.5 → 33.5 / 48.9 |
+| Three taps | 20.1 → 12.1 | 65.2 / 66.1 → 65.4 / 67.1 |
+| Bought | 10.4 → 4.2 | 47.9 / 64.7 → 48.1 / 49.8 |
+
+The isolated repeat cut median pre-write time by at least 39% across the six flows. The strict p95 goal was missed for taps by 0.4 ms for one and 1.0 ms for three. Confirmation still includes the mutation and rendering. Single-tap mutation HTTP time rose from 2.8 to 6.2 ms at the median as the mutation became the first RPC. The data support fewer round trips and faster median form saves for Add, Rename and Stock, with no demonstrated improvement in tap confirmation. An earlier run overlapping a Chrome suite recorded 46.3 / 48.7 ms for one tap and 73.7 / 97.9 ms for three. Keep other workloads idle when comparing tails.
+
+The baseline single-tap standalone session call took 2.9 ms at the median. PostgreSQL statement execution averaged 0.53 ms for session validation and 0.90 ms for stock writes in a baseline snapshot, then 0.45 and 0.94 ms in the isolated repeat (`pg_stat_statements`). HTTP timings also include transport, gateway work and authentication. The aggregate SQL means cannot isolate network latency by subtraction. A late sample of 242 lock snapshots at 100 ms intervals in the earlier run found no ungranted locks. Short waits and earlier contention remain unmeasured.
+
+The anonymous region observation under #59 does not establish authenticated placement. No hosted writes or infrastructure changes were made.
