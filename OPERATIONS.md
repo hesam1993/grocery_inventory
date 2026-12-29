@@ -397,28 +397,28 @@ The same `PROFILE_WARM` and `PROFILE_PRODUCTS` options as the save profiler appl
 
 #### Local baseline, 2026-12-29
 
-Commit `4d8da09`, Next 16.5.2 Webpack production server, Node 26.13.0, headless Chrome 159.0.8154.113 at 1366 × 900 on macOS arm64. One synthetic Owner, ten Products on both lists. Local Chrome, Next and Docker Supabase over loopback without throttling. Fresh browser context with default caching. Each cell below gives first link / warm median / warm p95 in ms, one first and 20 warm observations per route.
+Commit `746f87d`, Next 16.5.2 Webpack production server, Node 26.13.0 (installed locally, outside the README’s recommended 22/24 versions), headless Chrome 159.0.8154.113 at 1366 × 900 on macOS arm64. One synthetic Owner, ten Products on both lists. Local Chrome, Next and Docker Supabase over loopback without throttling. Fresh browser context with default caching. Each cell below gives first link / warm median / warm p95 in ms, one first and 20 warm observations per route.
 
 | Destination | Feedback | Full-page fallback | Usable | Destination request |
 | --- | --- | --- | --- | --- |
-| Inventory | 61.3 / 27.4 / 31.8 | 255.3 / 300.1 / 300.4 | 316.6 / 327.6 / 331.4 | 47.4 / 41.6 / 46.6 |
-| Shopping list | 30.7 / 28.0 / 31.4 | 299.9 / 300.0 / 300.7 | 330.6 / 328.4 / 331.0 | 40.2 / 47.4 / 59.3 |
-| Activity | 29.1 / 27.7 / 30.2 | 298.6 / 300.0 / 300.3 | 327.7 / 327.5 / 330.1 | 49.9 / 44.4 / 51.9 |
-| Dashboard | 23.4 / 27.5 / 31.8 | 299.6 / 299.7 / 300.6 | 323.0 / 326.9 / 331.4 | 72.5 / 48.3 / 57.3 |
+| Inventory | 65.5 / 27.6 / 31.8 | 260.5 / 299.8 / 300.1 | 326.0 / 327.3 / 331.5 | 46.1 / 45.5 / 60.9 |
+| Shopping list | 29.3 / 27.4 / 30.8 | 299.8 / 299.9 / 300.7 | 329.1 / 327.1 / 329.7 | 43.2 / 42.7 / 52.7 |
+| Activity | 25.0 / 27.8 / 28.6 | 299.7 / 299.9 / 300.5 | 324.7 / 327.7 / 328.4 | 50.7 / 41.3 / 47.2 |
+| Dashboard | 29.1 / 27.9 / 30.1 | 299.3 / 299.6 / 300.4 | 328.4 / 327.0 / 330.7 | 61.5 / 51.1 / 57.3 |
 
-Single observations in ms, feedback / fallback / usable. Direct Dashboard started cold at 70.3 / 309.0 / 379.3. Later direct Inventory was 39.4 / 316.4 / 355.8, Shopping list 40.1 / 310.1 / 350.2 and Activity 34.2 / 316.2 / 350.4. Back to Activity took 17.7 and Forward to Dashboard 11.4 with no fallback or destination request. Dashboard focus was 2.3 / 85.4 / 87.7 and reconnect 4.1 / 66.6 / 70.7, including access rechecks.
+Single observations in ms, feedback / fallback / usable. Direct Dashboard started cold at 63.5 / 314.4 / 377.9. Later direct Inventory was 38.5 / 305.3 / 343.8, Shopping list 46.1 / 302.3 / 348.4 and Activity 31.4 / 314.2 / 345.6. Back to Activity took 5.6 and Forward to Dashboard 7.0 with no fallback or destination request. Dashboard focus was 3.8 / 88.3 / 92.1 and reconnect 15.9 / 50.3 / 66.2, each with one successful access recheck.
 
 Warm median elapsed ms by operation. Proxy includes its own claims check. Rendering includes page claims and data waits.
 
 | Destination | Proxy (claims) | Render | Page claims | Session | Membership | Page reads (overlap) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Inventory | 2.1 (1.3) | 33.7 | 1.1 | 5.9 | 3.7 | 8.4 (6.8) |
-| Shopping list | 2.4 (1.6) | 38.1 | 1.1 | 7.2 | 4.3 | 9.2 (7.5) |
-| Activity | 2.2 (1.7) | 34.9 | 1.2 | 7.2 | 4.0 | 10.4 (14.2) |
-| Dashboard | 2.2 (1.4) | 40.2 | 1.3 | 7.3 | 3.9 | 12.8 (16.8) |
+| Inventory | 2.6 (1.7) | 36.6 | 1.4 | 7.2 | 4.3 | 9.4 (7.7) |
+| Shopping list | 2.5 (1.4) | 34.7 | 1.3 | 6.9 | 4.0 | 8.6 (7.0) |
+| Activity | 2.1 (1.4) | 34.0 | 1.4 | 6.0 | 3.7 | 9.8 (13.2) |
+| Dashboard | 2.2 (1.4) | 44.1 | 1.3 | 6.9 | 4.1 | 12.7 (16.3) |
 
 Median link counts were one destination request, one Proxy check, one page claims check, one session RPC and one membership read despite multiple consumers. Inventory and Shopping list each had four page reads, Activity five and Dashboard seven. Prefetch was observed before the three non-Dashboard destinations. Zero of 84 link clicks showed full request avoidance after prefetch.
 
-1. The roughly 300 ms visible fallback dominates locally. All four warm usable p95s miss 200 ms even with destination request p95 below 60 ms. The delay after a quick response warrants a controlled comparison of Suspense reveal timing and client rendering. These observations cannot establish the cause. Prioritize #68 and #69 for a continuous pantry background and usable navigation. Keep p95 feedback under 100 ms and first usable under 500 ms. For #72 compare repeat p95 against 200 ms and check access freshness.
+1. The roughly 300 ms visible fallback dominates locally. All four warm usable p95s miss 200 ms even with destination request p95 at or below 60.9 ms. The delay after a quick response warrants a controlled comparison of Suspense reveal timing and client rendering. These observations cannot establish the cause. Prioritize #68 and #69 for a continuous pantry background and usable navigation. Keep p95 feedback under 100 ms and first usable under 500 ms. For #72 compare repeat p95 against 200 ms and check access freshness.
 2. Dashboard has the largest page read window. For #70 measure whether deferring secondary panels brings its median render below 35 ms and changes visible timing. For #71 check hosted session and membership round trips before combining reads. Keep one access check per protected render. Repeat with 1001 Products before prioritizing #73.
 3. The linked Supabase project reported `eu-west-1` via the management CLI. No approved staging Household or authenticated function trace was available. Staging database identity, function region and network latency remain unverified. No hosted writes or infrastructure changes.
