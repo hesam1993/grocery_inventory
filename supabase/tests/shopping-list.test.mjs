@@ -853,6 +853,8 @@ test(
       { times: 1 },
     )
     await restock.click({ clickCount: 3 })
+    await page.getByText('Unconfirmed', { exact: true }).waitFor()
+    assert.ok(await restock.isDisabled())
     await page.getByRole('button', { name: 'Retry change' }).click()
     await page.getByText('3 each', { exact: true }).waitFor()
     await page.getByText('Eggs · 2 → 3 each').waitFor()
@@ -1737,3 +1739,114 @@ test('dashboard keeps pending invitations and blocks stale removal', chromeOnly,
   await button('Back to Members').click()
   await button('Step down').waitFor()
 })
+
+for (const path of ['/inventory', '/shopping-list']) {
+  test(
+    path + ' shows pending stock on each affected row before the next paint',
+    chromeOnly,
+    async (t) => {
+      const { page, owner, houseId } = await pantryBrowser(t)
+      const milk = await add(owner, houseId, 'Milk', 'Dairy & eggs', {
+        p_unit: 'mL',
+        p_opening_quantity: '12.125',
+        p_replenish: true,
+        p_minimum: '500',
+        p_target: '1000',
+      })
+      const eggs = await add(owner, houseId, 'Eggs', 'Dairy & eggs', {
+        p_replenish: true,
+        p_minimum: '10',
+        p_target: '20',
+      })
+      await page.goto(new URL(path, app).href, { waitUntil: 'networkidle' })
+      const hold = Promise.withResolvers()
+      const second = Promise.withResolvers()
+      const resume = Promise.withResolvers()
+      let posts = 0
+      await page.route('**' + path, async (route) => {
+        if (route.request().method() === 'POST') {
+          posts++
+          if (posts === 1) await hold.promise
+          if (posts === 2) {
+            second.resolve()
+            await resume.promise
+          }
+        }
+        await route.continue()
+      })
+      const row = (name) =>
+        page
+          .getByRole('listitem')
+          .filter({ has: page.getByRole('button', { name: 'Restock ' + name, exact: true }) })
+      try {
+        const frames = await page.evaluate(async () => {
+          const frames = []
+          for (const label of [
+            'Consume Milk',
+            'Restock Milk',
+            'Restock Eggs',
+            'Restock Eggs',
+            'Restock Eggs',
+          ]) {
+            const button = document.querySelector('[aria-label="' + label + '"]')
+            if (!button) throw Error('Missing ' + label)
+            button.click()
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+            const status = button.closest('li').querySelector('[role=status]')
+            frames.push(status?.checkVisibility() && status.textContent)
+          }
+          return frames
+        })
+        assert.deepEqual(frames, [
+          'Pending 0 mL',
+          'Pending 50 mL',
+          'Pending 1 each',
+          'Pending 2 each',
+          'Pending 3 each',
+        ])
+        assert.match(await row('Milk').innerText(), /12\.125 mL/)
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true,
+        )
+        await restock(owner, houseId, milk, '100', 'mL')
+        hold.resolve()
+        await Promise.race([
+          second.promise,
+          page.waitForTimeout(5000).then(() => {
+            throw Error('Second request stalled')
+          }),
+        ])
+        await row('Milk')
+          .getByText('Pending 112.125 mL', { exact: true })
+          .waitFor({ timeout: 2000 })
+        assert.match(await row('Milk').innerText(), /62\.125 mL/)
+        assert.equal(await row('Eggs').getByRole('status').textContent(), 'Pending 3 each')
+      } finally {
+        hold.resolve()
+        resume.resolve()
+      }
+      await row('Milk')
+        .getByText(/112\.125 mL/)
+        .first()
+        .waitFor()
+      await row('Eggs')
+        .getByText(/^3 each/)
+        .first()
+        .waitFor()
+      for (const id of [milk, eggs]) {
+        const history = await checked(
+          owner.supabase
+            .from('stock_history')
+            .select('new_quantity::text')
+            .eq('product_id', id)
+            .order('id'),
+        )
+        assert.deepEqual(
+          history.map((entry) => entry.new_quantity),
+          id === milk ? ['12.125', '112.125', '62.125', '112.125'] : ['1', '2', '3'],
+        )
+      }
+    },
+  )
+}

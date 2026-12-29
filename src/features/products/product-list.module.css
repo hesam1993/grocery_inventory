@@ -147,8 +147,8 @@
 }
 
 .shopping li {
-  grid-template-columns: 90px minmax(0, 1fr) minmax(132px, 28%) 112px;
-  grid-template-areas: 'picture details badge restock';
+  grid-template-columns: 90px minmax(0, 1fr) 132px 164px 112px;
+  grid-template-areas: 'picture details badge quantity restock';
 }
 .shopping .details span {
   display: block;
@@ -167,13 +167,14 @@
 }
 @media (max-width: 880px) {
   .shopping li {
-    grid-template-columns: 58px minmax(0, 1fr) 120px 108px;
+    grid-template-columns: 58px minmax(0, 1fr) 164px 108px;
+    grid-template-areas: 'picture details quantity restock' 'picture badge quantity restock';
   }
 }
 @media (max-width: 680px) {
   .shopping li {
     grid-template-columns: 48px minmax(0, 1fr) 108px;
-    grid-template-areas: 'picture details details' 'badge badge restock';
+    grid-template-areas: 'picture details details' 'badge badge restock' 'quantity quantity quantity';
     gap: 12px 8px;
   }
 }
@@ -350,7 +351,7 @@
 }
 .tiles.shopping li {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'picture' 'details' 'badge' 'restock';
+  grid-template-areas: 'picture' 'details' 'badge' 'quantity' 'restock';
 }
 .tiles .picture,
 .tiles .picture img {
@@ -423,7 +424,12 @@
   grid-area: details;
 }
 
-.inventory .quantity {
+.pending {
+  display: block;
+  color: #885006;
+  font-size: 13px;
+}
+:is(.inventory, .shopping) .quantity {
   display: flex;
   align-items: center;
   justify-content: space-between;
