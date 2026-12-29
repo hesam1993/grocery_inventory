@@ -33,7 +33,9 @@ export async function updateSession(request: NextRequest) {
     },
   )
 
+  const start = process.env.PROFILE_NAVIGATION === '1' ? performance.now() : undefined
   await supabase.auth.getClaims()
+  if (start !== undefined) performance.measure('proxyClaims', { start })
 
   return response
 }

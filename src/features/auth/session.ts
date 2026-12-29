@@ -15,7 +15,9 @@ export function isRejectedSession(error: PostgrestError | null) {
 async function checkClaims() {
   await io()
   const supabase = await createClient()
+  const start = process.env.PROFILE_NAVIGATION === '1' ? performance.now() : undefined
   const { data, error } = await supabase.auth.getClaims()
+  if (start !== undefined) performance.measure('claims', { start })
 
   if (error) {
     if (

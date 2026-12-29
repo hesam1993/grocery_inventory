@@ -2,7 +2,7 @@
 import { subscribe } from 'node:diagnostics_channel'
 import { appendFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mutations } from './metrics.mjs'
+import { mutations, pageReads } from './metrics.mjs'
 
 const { trace } = createRequire(import.meta.url)('next/dist/compiled/@opentelemetry/api')
 const file = process.env.PROFILE_FILE
@@ -20,8 +20,18 @@ function begin(name, call) {
     )
 }
 
+if (process.env.PROFILE_NAVIGATION === '1') {
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (!['claims', 'proxyClaims'].includes(entry.name)) continue
+      const start = offset + entry.startTime
+      appendFileSync(file, JSON.stringify([entry.name, start, start + entry.duration]) + '\n')
+    }
+  }).observe({ entryTypes: ['measure'] })
+}
+
 subscribe('http.server.request.start', ({ request, response }) => {
-  if (!/^\/(inventory|shopping-list)(\?|$)/.test(request.url)) return
+  if (!/^\/(inventory|shopping-list|activity|household-access)?(\?|$)/.test(request.url)) return
   response.once('finish', begin(request.method === 'POST' ? 'action' : 'navigation'))
 })
 
@@ -35,6 +45,11 @@ const tracer = {
     })
     const type = options?.attributes?.['next.span_type']
     if (type === 'Middleware.execute') span.end = begin('proxy')
+    if (
+      type === 'BaseServer.renderToResponseWithComponents' &&
+      process.env.PROFILE_NAVIGATION === '1'
+    )
+      span.end = begin('render')
     return span
   },
   startActiveSpan(name, options, ...args) {
@@ -44,18 +59,7 @@ const tracer = {
 trace.setGlobalTracerProvider({ getTracer: () => tracer })
 
 const calls = new WeakMap()
-const operations = new Set([
-  'household_session_is_valid',
-  ...mutations,
-  'latest_pantry_action',
-  'products',
-  'members',
-  'shopping_list',
-  'categories',
-  'stock_history',
-  'list_household_members',
-  'reminder_settings',
-])
+const operations = new Set(['household_session_is_valid', ...mutations, 'members', ...pageReads])
 subscribe('undici:request:create', ({ request }) => {
   if (request.origin !== origin) return
   const path = request.path.split('?')[0]

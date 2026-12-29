@@ -85,3 +85,30 @@ export function checkReads(sample, products, taps, shopping) {
     throw Error('unexpected list reads')
   }
 }
+
+export const pageReads = new Set([
+  'latest_pantry_action',
+  'products',
+  'shopping_list',
+  'categories',
+  'stock_history',
+  'list_household_members',
+  'reminder_settings',
+  'household_activity',
+  'household_invitations',
+  'read',
+])
+
+export function navigationMetrics(spans) {
+  const result = {}
+  const reads = []
+  for (const op of new Set(spans.map(([name]) => name))) {
+    const times = intervals(spans, op)
+    result[op] = wall(times)
+    result[op + 'Calls'] = times.length
+    if (pageReads.has(op)) reads.push(...times)
+  }
+  result.reads = wall(reads)
+  result.readOverlap = reads.reduce((sum, [a, b]) => sum + b - a, 0) - result.reads
+  return result
+}

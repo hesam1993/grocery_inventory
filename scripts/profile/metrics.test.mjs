@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { phases, summarize, wall } from './metrics.mjs'
+import { navigationMetrics, phases, summarize, wall } from './metrics.mjs'
 
 test('first observation is excluded from warm median and nearest-rank p95', () => {
   assert.deepEqual(
@@ -111,4 +111,21 @@ test('a single Restock must also match its stock movement RPC', () => {
   ]
   assert.throws(() => phases(spans, 1, 'record_stock_movement'), /missing acknowledgment/)
   assert.equal(phases(spans, 1, 'edit_product_with_stock').beforeWrite, 5)
+})
+
+test('navigation separates concurrent reads from claims and nested server work', () => {
+  const report = navigationMetrics([
+    ['navigation', 0, 40],
+    ['proxy', 1, 5],
+    ['claims', 2, 4],
+    ['household_session_is_valid', 8, 10],
+    ['members', 10, 14],
+    ['products', 14, 23],
+    ['shopping_list', 16, 25],
+  ])
+  assert.equal(report.reads, 11)
+  assert.equal(report.readOverlap, 7)
+  assert.equal(report.membersCalls, 1)
+  assert.equal(report.claims, 2)
+  assert.equal(report.navigation, 40)
 })
