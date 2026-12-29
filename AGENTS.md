@@ -43,11 +43,18 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 Issues and specs live in GitHub Issues for `hesam1993/grocery_inventory`. See `docs/agents/issue-tracker.md`.
 
+### Required implementation workflow
+
+1. Before making changes, fetch `origin/develop` and create a separate branch from it for each implementation. Never commit implementation work directly to `develop` or `main`.
+2. Verify the changes, commit them on the implementation branch, and push that branch to `origin`.
+3. Open a pull request from the implementation branch into `develop` with `gh pr create --base develop`. Include a summary, verification results, and a link to the corresponding issue when one exists.
+4. Verify that the PR is open and targets `develop`. Include its URL in the completion report. If pushing or opening the PR fails, report the blocker and the branch name. The implementation is incomplete until the PR is open.
+
 ### Required issue updates
 
 After every implementation, update the corresponding GitHub issue before reporting completion.
 
-- Comment with what changed, the commit or PR, verification results, and any remaining gaps. State whether the work is local, pushed, or merged.
+- Comment with what changed, the PR link, verification results, and any remaining gaps. State whether the PR is open or merged.
 - Check off only verified acceptance criteria. Close the issue as completed when all requirements are met. Otherwise leave it open and identify what remains.
 - For a child issue, link the resolution under `## Decisions so far` on its parent map.
 - Read the issue back to verify the comment, checklist, and state. A PR targeting `develop` will not automatically close an issue via `Closes #N`. If GitHub access fails, report the outstanding update explicitly.
