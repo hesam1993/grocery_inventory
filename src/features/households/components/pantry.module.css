@@ -1,6 +1,9 @@
+body:has(.pantry),
 .pantry {
   background: #fbfaf7;
   color: #142e21;
+}
+.pantry {
   font-family: var(--font-geist-sans), sans-serif;
 }
 .pantry :focus-visible {

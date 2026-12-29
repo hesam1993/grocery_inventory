@@ -353,6 +353,122 @@ async function signInBrowser(page, member) {
   )
 }
 
+test(
+  'pantry loading stays public and accessible until each destination is ready',
+  { ...chromeOnly, timeout: 90000 },
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    await add(owner, houseId, 'Private beans', 'Pantry', { p_opening_quantity: '1' })
+    const { createServer, request } = await import('node:http')
+    let hold
+    // Forward real Next responses. For documents, send the public shell first.
+    // For links, let Next use its prefetched shell while the dynamic fetch waits.
+    const proxy = createServer((req, res) => {
+      const headers = { ...req.headers, 'accept-encoding': 'identity' }
+      const upstream = request(app, { path: req.url, headers }, async (response) => {
+        res.writeHead(response.statusCode, response.headers)
+        const gate = hold
+        if (!gate || req.headers['next-router-prefetch'] || req.url.split('?')[0] !== gate.path)
+          return response.pipe(res)
+        gate.paused.resolve()
+        if (req.headers.accept?.includes('text/html')) {
+          response.setEncoding('utf8')
+          let html = ''
+          for await (const chunk of response) html += chunk
+          const footer = html.indexOf('</footer>')
+          if (footer < 0) return res.end(html)
+          const end = footer + '</footer>'.length
+          res.write(html.slice(0, end))
+          await gate.promise
+          res.end(html.slice(end))
+        } else {
+          await gate.promise
+          response.pipe(res)
+        }
+      })
+      upstream.on('error', () => res.destroy())
+      req.pipe(upstream)
+    })
+    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+    t.after(() => {
+      hold?.resolve()
+      proxy.close()
+      proxy.closeAllConnections()
+    })
+    const origin = 'http://127.0.0.1:' + proxy.address().port
+    const routes = [
+      ['/inventory', 'inventory', 'Kitchen inventory'],
+      ['/shopping-list', 'shopping list', 'Shopping list'],
+      ['/activity', 'activity', 'Activity'],
+      ['/', 'your dashboard', 'Shopping tests'],
+    ]
+    await page.addInitScript(() => {
+      window.flashes = new Set()
+      function frame() {
+        if (document.body && document.body.innerText.trim()) {
+          if (!document.querySelector('[role=status],header')) window.flashes.add('missing pantry')
+          const color = getComputedStyle(document.body).backgroundColor
+          if (color !== 'rgb(251, 250, 247)') window.flashes.add(color)
+          if (document.documentElement.scrollWidth > innerWidth) window.flashes.add('overflow')
+          if (
+            [...document.querySelectorAll('header')].filter((el) => el.checkVisibility()).length > 1
+          )
+            window.flashes.add('duplicate header')
+        }
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })
+    for (const width of [320, 1366]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const colorScheme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+        for (const direct of [true, false]) {
+          for (const [path, destination, title] of routes) {
+            hold = { path, paused: Promise.withResolvers(), ...Promise.withResolvers() }
+            if (direct) await page.goto(origin + path, { waitUntil: 'commit' })
+            else await page.locator(`header a[href="${path}"]:visible`).click()
+            const status = page.getByRole('status')
+            await status.filter({ hasText: 'Loading ' + destination + '…' }).waitFor()
+            assert.deepEqual(await page.evaluate(() => [...window.flashes]), [])
+            assert.equal(await status.count(), 1)
+            assert.equal(await status.innerText(), 'Loading ' + destination + '…')
+            assert.equal(await page.locator('header:visible, main:visible, nav:visible').count(), 0)
+            assert.doesNotMatch(
+              await page.locator('body').innerText(),
+              /Private beans|Shopping tests|Pantry Member|\d/,
+            )
+            assert.equal(
+              await page
+                .locator('a:visible,button:visible,input:visible,[tabindex="0"]:visible')
+                .count(),
+              0,
+            )
+            assert.ok(await page.locator('div[aria-hidden="true"]:visible').count())
+            assert.equal(
+              await page
+                .locator('div[aria-hidden="true"]:visible')
+                .evaluateAll(
+                  (nodes) => nodes.flatMap((node) => node.getAnimations({ subtree: true })).length,
+                ),
+              0,
+            )
+            await hold.paused.promise
+            hold.resolve()
+            hold = null
+            await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor()
+            await page.waitForLoadState('networkidle')
+            assert.equal(new URL(page.url()).pathname, path)
+            assert.equal(await page.locator('header:visible').count(), 1)
+            assert.equal(await page.getByText('Loading ' + destination + '…').count(), 0)
+            assert.deepEqual(await page.evaluate(() => [...window.flashes]), [])
+          }
+        }
+      }
+    }
+  },
+)
+
 test('members can combine filters and reset them across pantry sections', chromeOnly, async (t) => {
   const { page, owner, houseId } = await pantryBrowser(t)
   await page.goto(new URL('/inventory', app).href)

@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { shoppingListSignInPath } from '@/src/features/auth/login-destination'
 import { PantryHero, PantryPage } from '@/src/features/households/components/pantry-header'
+import { PantryLoading } from '@/src/app/(household)/pantry-loading'
 import { VerifiedHousehold } from '@/src/features/households/components/verified-household'
 import { requireMembership } from '@/src/features/households/require-membership'
 import { ProductList } from '@/src/features/products/product-list'
@@ -15,7 +16,7 @@ const productId = z.coerce.number().int().positive()
 
 export default function ShoppingListPage({ searchParams }: PageProps<'/shopping-list'>) {
   return (
-    <Suspense fallback={<p className="p-6">Loading shopping list…</p>}>
+    <Suspense fallback={<PantryLoading section="shopping" />}>
       <VerifiedHousehold loginPath={shoppingListSignInPath}>
         <ShoppingList searchParams={searchParams} />
       </VerifiedHousehold>
