@@ -1,5 +1,6 @@
 import { startTransition, useActionState, useEffect, useState } from 'react'
 
+import { parseQuantity, stockUnits } from './stock-units'
 import { stepStock, type StepMovement } from './actions'
 
 export type StockContext = { householdId: number; actorId: string }
@@ -21,7 +22,7 @@ type Feedback = {
 async function applyTap(
   previous: Feedback,
   action: Tap | 'retry' | 'clear',
-  settle: (tap: Tap, quantity?: string) => void,
+  settle: (tap: Tap, quantity?: string, failure?: string) => void,
 ): Promise<Feedback> {
   if (action === 'clear') return previous.retry ? previous : { failures: [] }
   if (action !== 'retry' && previous.retry) {
@@ -46,7 +47,7 @@ async function applyTap(
     if (result.status === 'unconfirmed' || result.status === 'session-expired') {
       return { failures: [...failures], saved, retry: { message, queue: queue.slice(index) } }
     }
-    settle(request)
+    settle(request, result.status === 'error' ? result.quantity : undefined, message)
     failures.add(message)
   }
   return { failures: [...failures], saved }
@@ -54,8 +55,10 @@ async function applyTap(
 
 // Mirror the database step in thousandths. Each consume stops at zero.
 function projectedStock(quantity: string, unit: string, taps: Tap[]) {
-  const [whole, fraction = ''] = quantity.split('.')
-  let balance = BigInt(whole + fraction.padEnd(3, '0'))
+  const stockUnit = stockUnits.find((candidate) => candidate === unit)
+  const parsed = stockUnit && parseQuantity(quantity, stockUnit)
+  if (!parsed) return
+  let balance = parsed.thousandths
   const step = BigInt(unit === 'g' || unit === 'mL' ? 50000 : 1000)
   for (const tap of taps) {
     if (tap.movement === 'restock') balance += step
@@ -70,7 +73,9 @@ export function useStockSteps() {
   // only the remaining taps on each receipt while the next request is in flight.
   const [taps, setTaps] = useState<Tap[]>([])
   const [receipts, setReceipts] = useState(new Map<number, string>())
-  function settle(request: Tap, quantity?: string) {
+  const [failure, setFailure] = useState('')
+  function settle(request: Tap, quantity?: string, failure?: string) {
+    if (failure) setFailure(failure)
     setTaps((queue) => queue.filter((tap) => tap.requestId !== request.requestId))
     if (quantity !== undefined) {
       setReceipts((previous) => new Map(previous).set(request.productId, quantity))
@@ -101,7 +106,10 @@ export function useStockSteps() {
       movement,
       requestId: crypto.randomUUID(),
     }
-    if (!pending) setReceipts(new Map())
+    if (!pending) {
+      setReceipts(new Map())
+      setFailure('')
+    }
     setTaps((queue) => [...queue, request])
     startTransition(() => dispatch(request))
   }
@@ -109,14 +117,17 @@ export function useStockSteps() {
     tap,
     paused: !!retry,
     receipts: pending && !retry ? receipts : undefined,
-    pendingLabel(product: Product & { quantity: string }) {
+    preview(product: Product & { quantity: string }) {
       const row = taps.filter((tap) => tap.productId === product.id)
-      if (!row.length) return
-      if (retry) return pending ? 'Checking stock…' : 'Unconfirmed'
-      return 'Pending ' + projectedStock(product.quantity, product.unit, row) + ' ' + product.unit
+      if (!row.length) return {}
+      if (retry) return { pending: pending ? 'Checking stock…' : 'Unconfirmed' }
+      const projected = projectedStock(product.quantity, product.unit, row)
+      return {
+        projected,
+        pending: projected ? 'Pending ' + projected + ' ' + product.unit : 'Pending change',
+      }
     },
-    message: !pending && (failures.length || retry) ? message : '',
-    error: !pending && (failures.length > 0 || !!retry),
+    message: pending ? failure : failures.length || retry ? message : '',
     retry: !pending && retry ? () => startTransition(() => dispatch('retry')) : undefined,
   }
 }

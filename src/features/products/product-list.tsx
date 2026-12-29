@@ -42,7 +42,7 @@ const initial = {
 }
 
 export function ProductList({
-  products: confirmed,
+  products,
   section,
   savedId,
   stockContext,
@@ -53,16 +53,10 @@ export function ProductList({
   section: 'inventory' | 'shopping' | 'archive'
 }) {
   const steps = useStockSteps()
-  const products = steps.receipts?.size
-    ? confirmed.map((product) => {
-        const quantity = steps.receipts?.get(product.id)
-        return quantity === undefined ? product : { ...product, quantity }
-      })
-    : confirmed
   const controls = (product: Product) => (
     <StockControls
       product={product}
-      pending={steps.pendingLabel(product)}
+      {...steps.preview(product)}
       onStep={
         stockContext && !steps.paused
           ? (movement) => steps.tap(stockContext, product, movement)
@@ -84,12 +78,23 @@ export function ProductList({
   )
   const { query, category, status } = criteria
   const term = query.trim().toLowerCase()
-  const visible = products.filter(
+  const matches = products.filter(
     (product) =>
       (!category || product.category === category) &&
       (status === 'all' || product.status === status) &&
       product.name.toLowerCase().includes(term),
   )
+
+  // Keep the current filters stable until the full row arrives. An RPC receipt
+  // gives us a balance, but no updated badge or suggested purchase.
+  const visible = steps.receipts?.size
+    ? matches.map((product) => {
+        const quantity = steps.receipts?.get(product.id)
+        return quantity === undefined
+          ? product
+          : { ...product, quantity, status: null, suggested_quantity: null }
+      })
+    : matches
 
   const [lastSave, setLastSave] = useState(savedId)
   if (savedId !== lastSave) {
@@ -97,9 +102,21 @@ export function ProductList({
     if (savedId && !visible.some((product) => product.id === savedId)) setCriteria(initial)
   }
 
+  const feedback = steps.message && (
+    <div className={styles.feedback} role="alert">
+      {steps.message}
+      {steps.retry && (
+        <button type="button" onClick={steps.retry}>
+          Retry change
+        </button>
+      )}
+    </div>
+  )
+
   if (!products.length)
     return (
       <div className={styles.empty}>
+        {feedback}
         {!archived && <ViewControls />}
         <ShoppingBasket size={34} aria-hidden />
         {shopping ? (
@@ -187,16 +204,7 @@ export function ProductList({
       ) : (
         <InventoryRows layout={layout} products={visible} archived={archived} controls={controls} />
       )}
-      {steps.message && (
-        <div className={styles.feedback} role={steps.error ? 'alert' : 'status'}>
-          {steps.message}
-          {steps.retry && (
-            <button type="button" onClick={steps.retry}>
-              Retry change
-            </button>
-          )}
-        </div>
-      )}
+      {feedback}
     </>
   )
 }
@@ -335,10 +343,12 @@ function ViewControls() {
 function StockControls({
   product,
   pending,
+  projected,
   onStep,
 }: {
   product: Product
   pending?: string
+  projected?: string
   onStep?: (movement: StepMovement) => void
 }) {
   return (
@@ -346,7 +356,7 @@ function StockControls({
       <button
         type="button"
         aria-label={`Consume ${product.name}`}
-        disabled={!onStep || Number(product.quantity) === 0}
+        disabled={!onStep || Number(projected ?? product.quantity) === 0}
         onClick={() => onStep?.('consume')}
       >
         <Minus size={17} aria-hidden />

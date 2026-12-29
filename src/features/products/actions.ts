@@ -12,7 +12,8 @@ import { parseQuantity, stockUnits } from './stock-units'
 export type ProductActionResult =
   | { status: 'idle' }
   | { status: 'saved'; quantity: string }
-  | { status: 'error' | 'review' | 'unconfirmed' | 'session-expired'; message: string }
+  | { status: 'error'; message: string; quantity?: string }
+  | { status: 'review' | 'unconfirmed' | 'session-expired'; message: string }
 
 const rowId = z.coerce.number().int().positive()
 const stockUnit = z.enum(stockUnits)
@@ -208,7 +209,9 @@ export async function stepStock(input: unknown): Promise<ProductActionResult> {
   if (uncertain) return unconfirmed
   if (error?.code === '42501') return rejected('Product unavailable. Check your household access.')
   revalidateProductViews()
-  if (error?.code === 'P1802') return rejected('Already out of stock.')
+  if (error?.code === 'P1802') {
+    return { status: 'error', message: 'Already out of stock.', quantity: error.details }
+  }
   if (error) return rejected('Stock could not be changed. Review the product and try again.')
   if (quantity === null) return unconfirmed
   return { status: 'saved', quantity }
