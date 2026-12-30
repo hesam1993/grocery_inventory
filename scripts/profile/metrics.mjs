@@ -135,3 +135,23 @@ export function routeName(url) {
   if (pathname === '/household-access') return 'access'
   return routes.includes(pathname) ? pathname : 'other'
 }
+
+export function prefetchMetrics(transfers, background) {
+  const backgroundQueries = background.filter(
+    ([name]) =>
+      pageReads.has(name) ||
+      mutations.has(name) ||
+      ['members', 'household_session_is_valid', 'action'].includes(name),
+  ).length
+  if (backgroundQueries) throw Error('unexpected background data access')
+  let shellBytes = 0,
+    shellRequests = 0,
+    navigationBytes = 0
+  for (const { prefetch, bytes } of transfers) {
+    if (prefetch) {
+      shellRequests++
+      shellBytes += bytes
+    } else navigationBytes += bytes
+  }
+  return { shellBytes, shellRequests, navigationBytes, backgroundQueries }
+}

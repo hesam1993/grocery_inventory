@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { routeName, navigationMetrics, phases, summarize, wall } from './metrics.mjs'
+import {
+  prefetchMetrics,
+  routeName,
+  navigationMetrics,
+  phases,
+  summarize,
+  wall,
+} from './metrics.mjs'
 
 test('first observation is excluded from warm median and nearest-rank p95', () => {
   assert.deepEqual(
@@ -135,4 +142,27 @@ test('only bare pantry destinations count as route prefetches', () => {
   assert.equal(routeName('http://127.0.0.1/inventory?stock=sample&_rsc=test'), 'other')
   assert.equal(routeName('http://127.0.0.1/household-access'), 'access')
   assert.equal(routeName('http://127.0.0.1/unrelated'), 'other')
+})
+
+test('prefetch samples separate shell traffic from click bytes and reject background data access', () => {
+  const transfers = [
+    { prefetch: true, bytes: 301 },
+    { prefetch: true, bytes: 99 },
+    { prefetch: false, bytes: 1200 },
+  ]
+  assert.deepEqual(prefetchMetrics(transfers, [['proxyClaims', 1, 2]]), {
+    shellBytes: 400,
+    shellRequests: 2,
+    navigationBytes: 1200,
+    backgroundQueries: 0,
+  })
+  for (const op of [
+    'members',
+    'household_session_is_valid',
+    'products',
+    'record_stock_movement',
+    'action',
+  ]) {
+    assert.throws(() => prefetchMetrics([], [[op, 1, 2]]), /background/)
+  }
 })

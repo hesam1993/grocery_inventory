@@ -442,3 +442,31 @@ The #67 navigation profiler now excludes panel messages from full-page fallback.
 | With streaming (`40cca7e`) | 330.6 | 330.6 / 332.2 | 330.6 / 332.2 | 34.8 | 40.2 |
 
 The unthrottled run used the same conditions as above. First link completion was 330.6 ms. Member and reminder reads still occurred once each. The 300 ms median fallback persisted. Streaming isolated slow panels but did not improve normal local link timing. Hosted latency remains unmeasured.
+
+### Measuring partial prefetch (#72)
+
+Run `PROFILE_PREFETCH=1 bash scripts/check-release.sh --webpack` under the same local-only conditions as #67. This replaces the integration phase. Run `CHECK_CHROME=1 bash scripts/check-release.sh --webpack` separately to verify access and freshness.
+
+The profiler compares two fresh Chrome contexts per starting page on the same production server. It delays IntersectionObserver registration for anchors until the direct document settles. In the prefetch group it then exposes the initial anchors to Chrome’s native observer. In the control it leaves them unobserved. Both groups keep native link clicks, HTTP caching and the service worker. Subsequent links stay unobserved to isolate the initial shell. This simulates a visit without a completed prefetch and avoids failed requests or a second build. It does not measure a slow network or change the deployed app.
+
+- Starting on Dashboard, run the #67 circuit. Separately start on Activity and alternate Dashboard and Activity so the first Dashboard click visits a new destination. Exclude returns to each starting document from the comparison. Repeat visits may reuse client state from earlier clicks in either group.
+- Require successful prefetched responses for the bare destinations before the first click in the enabled group and none in the control. A completed request proves delivery, not a cache hit. Check the visible loading messages in shell payloads and reject synthetic private names. Keep only aggregate sizes, public labels and route categories.
+- Isolate viewport entry, keyboard focus by Tab, hover and touch start followed by cancellation, waiting for tracked requests and 300 ms of quiet per stage. The last three probes target Inventory after viewport processing. They measure incremental requests in this order, not scheduling priority during an in-flight download.
+- Measure click to usable with the same frame observer as #67. Count encoded response body bytes for document, fetch and XHR traffic, excluding headers and static assets. Separate prefetch bytes from ordinary navigation. Fail on unexpected background database calls, actions, non-GET traffic, unsuccessful responses or additional prefetches during measured clicks. Proxy claims checks are separate from Household queries.
+
+#### Results on the application at `7e69969`
+
+Next.js 16.5.2 Webpack production build, Node 26.13.0, macOS arm64, Chrome 159.0.8154.113 headless at 1366 × 900 with touch enabled. One synthetic Owner and ten Products per context. Local Docker Supabase and Next over loopback, no throttling. The prefetch group ran first. Each cell gives first link / median of 20 repeats / nearest-rank p95. First visits share a server process and are single observations.
+
+| Destination | Usable ms with prefetch | Usable ms without | Click bytes with prefetch | Click bytes without |
+| --- | ---: | ---: | ---: | ---: |
+| Inventory | 330.7 / 331.0 / 332.1 | 327.8 / 331.3 / 332.0 | 6116 / 6106 / 6119 | 6472 / 6470.5 / 6473 |
+| Shopping list | 330.8 / 330.9 / 332.3 | 330.8 / 330.4 / 332.3 | 5838 / 5847.5 / 5941 | 6212 / 6120 / 6210 |
+| Activity | 331.0 / 331.1 / 332.2 | 331.5 / 331.0 / 332.2 | 6649 / 6609 / 6668 | 6935 / 6934 / 6972 |
+| Dashboard | 329.2 / 331.0 / 332.0 | 328.2 / 331.1 / 332.5 | 7582 / 7734 / 7921 | 7586 / 7589 / 7935 |
+
+Exposing links on Dashboard triggered ten GETs (10,542 bytes) with Inventory, Shopping list and Activity loading messages. Starting on Activity triggered nine GETs (10,192 bytes) including the Dashboard placeholder. Each GET incurred a Proxy claims check. Neither batch triggered a session validation RPC, membership lookup, page query or write. In the control, viewport processing cost zero requests. Keyboard focus, hover and touch added zero requests in either group. Every measured click in both groups still sent one destination request with one session validation and one membership lookup.
+
+**Decision.** Keep default partial prefetch and the existing access checks. The first three destinations used slightly smaller click responses after shell delivery, but the up-front bytes also count. No warm median or p95 usability difference exceeded 0.5 ms. Like #67, both groups had roughly 300 ms of visible fallback even though median pending feedback took 13.7–14.3 ms. This comparison does not establish a cause for the delay. Extra speculative requests or caching private reads would need separate evidence of benefit. Results do not cover hosted latency or real mobile networks.
+
+The Chrome suite checks another member’s stock change after prefetch, navigation after a write and Undo, direct links, Enter, Back/Forward, sign-out, removal during navigation, focus and reconnect. It also checks the offline cache allowlist and empty local storage and IndexedDB in a fresh context. Physical device and staging checks remain tracked in #21.

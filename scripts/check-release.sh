@@ -45,6 +45,7 @@ export TEST_PILOT_ID="$project"
 docker exec -i "supabase_db_$project" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "insert into private.pilot_signup_emails values ('confirm-$project@example.com'), ('unconfirmed-$project@example.com')"
 export GOOGLE_AUTH_ORIGIN=''
+if [[ ${PROFILE_PREFETCH:-} == 1 ]]; then export PROFILE_NAVIGATION=1; fi
 npm run build -- "$@"
 if [[ ${PROFILE_DASHBOARD:-} == 1 || ${PROFILE_SAVES:-} == 1 || ${PROFILE_NAVIGATION:-} == 1 ]]; then
   export PROFILE_FILE="$workdir/timings"
@@ -71,6 +72,9 @@ if [[ ${PROFILE_DASHBOARD:-} == 1 ]]; then
   exit
 elif [[ ${PROFILE_SAVES:-} == 1 ]]; then
   node scripts/profile/saves.mjs
+  exit
+elif [[ ${PROFILE_PREFETCH:-} == 1 ]]; then
+  node scripts/profile/prefetch.mjs
   exit
 elif [[ ${PROFILE_NAVIGATION:-} == 1 ]]; then
   node scripts/profile/navigation.mjs
