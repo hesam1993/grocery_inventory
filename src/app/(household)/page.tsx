@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
+import { PanelError } from '@/src/features/households/components/panel-error'
 import { LogoutButton } from '@/src/features/auth/components/logout-button'
 import { getHouseholdAccess } from '@/src/features/households/access'
 import { CreateHouseholdForm } from '@/src/features/households/components/create-household-form'
@@ -138,8 +139,16 @@ async function Dashboard() {
           membershipId={membership.id}
           isOwner={isOwner}
           panels={{
-            invitations: isOwner && <OwnerInvitations />,
-            reminders: <ReminderSettings membershipId={membership.id} isOwner={isOwner} />,
+            invitations: isOwner && (
+              <Suspense fallback={<p role="status">Loading invitations…</p>}>
+                <OwnerInvitations />
+              </Suspense>
+            ),
+            reminders: (
+              <Suspense fallback={<p role="status">Loading reminder settings…</p>}>
+                <ReminderSettings membershipId={membership.id} isOwner={isOwner} />
+              </Suspense>
+            ),
             householdName: isOwner ? (
               <RenameHouseholdForm id={household.id} name={household.name} />
             ) : (
@@ -171,7 +180,7 @@ async function OwnerInvitations() {
     .order('expires_at', { ascending: false })
 
   if (error) {
-    return <p role="alert">Unable to load invitations. Reload the page to try again.</p>
+    return <PanelError label="invitations" />
   }
 
   return <HouseholdInvitations invitations={invitations} />

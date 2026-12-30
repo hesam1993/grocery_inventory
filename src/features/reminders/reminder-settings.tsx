@@ -1,3 +1,4 @@
+import { PanelError } from '@/src/features/households/components/panel-error'
 import Link from 'next/link'
 import { cache } from 'react'
 
@@ -20,7 +21,7 @@ export async function ReminderSettings({
     <section className="space-y-2">
       <h2 className="font-semibold">Low-stock email reminders</h2>
       {!settings ? (
-        <p role="alert">Unable to load reminder settings.</p>
+        <PanelError label="reminder settings" />
       ) : (
         <>
           <p role="status">Reminders are {settings.subscribed ? 'on' : 'off'}.</p>

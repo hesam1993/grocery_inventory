@@ -15,7 +15,8 @@ function install() {
   const shown = (selector) => [...document.querySelectorAll(selector)].some(visible)
   window.observeRoute = (path, start = performance.now()) => {
     window.sample = new Promise((resolve) => {
-      let feedback,
+      let usable,
+        feedback,
         since,
         fallback = 0
       function frame() {
@@ -23,7 +24,9 @@ function install() {
         const elapsed = now - start
         const loading = [...document.querySelectorAll('p')].some(
           (el) =>
-            /^(Loading |Checking household access)/.test(el.textContent.trim()) && visible(el),
+            /^(Loading (your dashboard|inventory|shopping list|activity)|Checking household access)/.test(
+              el.textContent.trim(),
+            ) && visible(el),
         )
         if (loading || shown(`header a[href="${path}"][aria-busy="true"]`)) feedback ??= elapsed
         if (loading) {
@@ -39,7 +42,22 @@ function install() {
           shown('header a[href="/inventory"]') &&
           shown('header button:enabled')
         ) {
-          return resolve({ feedback: feedback ?? elapsed, fallback, usable: elapsed })
+          usable ??= elapsed
+          if (
+            path !== '/' ||
+            (shown('#reminder-summary') &&
+              shown('#overview-household') &&
+              shown('main ol li') &&
+              shown('button[aria-label="Dismiss"]'))
+          ) {
+            return resolve({
+              feedback: feedback ?? usable,
+              fallback,
+              usable,
+              complete: elapsed,
+              started: performance.timeOrigin + start,
+            })
+          }
         }
         if (elapsed > 10000) return resolve(null)
         requestAnimationFrame(frame)
@@ -127,12 +145,17 @@ async function profile(page) {
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
+    // Include the end of the stream even when the last panel is inside a closed dialog.
+    const { started, ...timing } = sample
+    for (const [op, , end] of browserSpans) {
+      if (op === 'destination') timing.complete = Math.max(timing.complete, end - started)
+    }
     const metrics = navigationMetrics([...spans, ...browserSpans])
     if (['focus', 'reconnect'].includes(kind) && !metrics.accessCalls)
       throw Error('missing access check')
     if (kind === 'direct' && !metrics.membersCalls) throw Error('missing membership')
     return {
-      ...sample,
+      ...timing,
       ...metrics,
       priorPrefetch: Number(priorPrefetch),
       noFetchAfterPrefetch: Number(priorPrefetch && !metrics.destinationCalls),
