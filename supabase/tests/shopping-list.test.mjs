@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 
+import { routeName } from '../../scripts/profile/metrics.mjs'
 import { confirmedSession } from './helpers/confirmed-session.mjs'
 
 const {
@@ -2283,3 +2284,52 @@ test('one tap can be retried after a refresh empties Shopping list', chromeOnly,
   await page.getByText('Eggs · 1 → 2 each').waitFor()
   assert.deepEqual(await stockBalances(owner, id), ['1', '2'])
 })
+
+test(
+  'prefetched links read another member’s changes and keep private pages out of offline storage',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Saffron', 'Pantry')
+    const finished = []
+    function record(request) {
+      if (request.headers()['next-router-prefetch']) finished.push(request.response())
+    }
+    page.on('requestfinished', record)
+    await page.goto(app, { waitUntil: 'networkidle' })
+    await page.getByText('1 product · 1 needs restocking').waitFor()
+    page.off('requestfinished', record)
+    const prefetched = (await Promise.all(finished))
+      .filter((response) => response?.ok())
+      .map((response) => routeName(response.url()))
+    for (const path of ['/inventory', '/shopping-list', '/activity']) assert(prefetched.includes(path))
+    await restock(owner, houseId, id, '2', 'each')
+    const link = (name) => page.getByRole('link', { name, exact: true })
+    await link('Inventory').press('Enter')
+    await page.getByText('2 each', { exact: true }).waitFor()
+    await link('Shopping list (0)').click()
+    await page.getByText('All stocked up').waitFor()
+    await link('Activity').click()
+    await link('Restocked Saffron').waitFor()
+    const offline = await page.evaluate(async () => {
+      await navigator.serviceWorker.ready
+      const requests = []
+      for (const key of await caches.keys())
+        requests.push(...(await (await caches.open(key)).keys()))
+      return {
+        publicOnly: requests.every((request) => {
+          const url = new URL(request.url)
+          return (
+            url.origin === location.origin &&
+            !url.search &&
+            ['/pwa/offline.html', '/pwa/icon-192.png', '/pwa/icon-512.png'].includes(url.pathname)
+          )
+        }),
+        entries: requests.length,
+        databases: (await indexedDB.databases()).length,
+        local: localStorage.length,
+      }
+    })
+    assert.deepEqual(offline, { publicOnly: true, entries: 3, databases: 0, local: 0 })
+  },
+)

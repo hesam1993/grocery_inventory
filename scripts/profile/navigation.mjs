@@ -1,107 +1,29 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { app, file, setup, size, warm } from './fixture.mjs'
 import { navigationMetrics, routeName, routes, summarizeRows } from './metrics.mjs'
-
-// Runs before the document paints, and again from the capturing click listener.
-function install() {
-  const controls = {
-    '/': '#restock-title',
-    '/inventory': 'button[aria-label="Restock Alpha"]:enabled',
-    '/shopping-list': 'button[aria-label="Bought Alpha"]:enabled',
-    '/activity': 'main ol a[href^="/inventory?stock="]',
-  }
-  const visible = (el) => el?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-  const shown = (selector) => [...document.querySelectorAll(selector)].some(visible)
-  window.observeRoute = (path, start = performance.now()) => {
-    window.sample = new Promise((resolve) => {
-      let usable,
-        feedback,
-        since,
-        fallback = 0
-      function frame() {
-        const now = performance.now()
-        const elapsed = now - start
-        const loading = [...document.querySelectorAll('p')].some(
-          (el) =>
-            /^(Loading (your dashboard|inventory|shopping list|activity)|Checking household access)/.test(
-              el.textContent.trim(),
-            ) && visible(el),
-        )
-        if (loading || shown(`header a[href="${path}"][aria-busy="true"]`)) feedback ??= elapsed
-        if (loading) {
-          since ??= now
-        } else if (since !== undefined) {
-          fallback += now - since
-          since = undefined
-        }
-        if (
-          !loading &&
-          location.pathname === path &&
-          shown(controls[path]) &&
-          shown('header a[href="/inventory"]') &&
-          shown('header button:enabled')
-        ) {
-          usable ??= elapsed
-          if (
-            path !== '/' ||
-            (shown('#reminder-summary') &&
-              shown('#overview-household') &&
-              shown('main ol li') &&
-              shown('button[aria-label="Dismiss"]'))
-          ) {
-            return resolve({
-              feedback: feedback ?? usable,
-              fallback,
-              usable,
-              complete: elapsed,
-              started: performance.timeOrigin + start,
-            })
-          }
-        }
-        if (elapsed > 10000) return resolve(null)
-        requestAnimationFrame(frame)
-      }
-      requestAnimationFrame(frame)
-    })
-  }
-  window.observeRoute(location.pathname, 0)
-  document.addEventListener(
-    'click',
-    (event) => {
-      const link = event.target.closest('header a')
-      if (link) window.observeRoute(link.pathname)
-    },
-    true,
-  )
-}
+import { install, observeTraffic } from './observe-route.mjs'
 
 async function profile(page) {
   await setup(page)
   await page.addInitScript(install)
   const prefetched = new Set()
-  const pending = new Set()
-  let lastActivity = 0
   let traffic = []
-  page.on('request', (req) => {
-    if (['document', 'fetch', 'xhr'].includes(req.resourceType())) pending.add(req)
-  })
-  page.on('requestfailed', (req) => {
-    if (pending.delete(req)) lastActivity = Date.now()
-  })
-  page.on('requestfinished', async (req) => {
-    if (!pending.has(req)) return
-    const path = routeName(req.url())
-    const prefetch = !!req.headers()['next-router-prefetch']
-    const response = await req.response()
-    if (response?.ok()) {
-      if (prefetch && routes.includes(path)) prefetched.add(path)
-      const { startTime, responseEnd } = req.timing()
-      traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
-    }
-    pending.delete(req)
-    lastActivity = Date.now()
-  })
+  const settledSpans = observeTraffic(
+    page,
+    file,
+    async (req) => {
+      const path = routeName(req.url())
+      const prefetch = !!req.headers()['next-router-prefetch']
+      const response = await req.response()
+      if (response?.ok()) {
+        if (prefetch && routes.includes(path)) prefetched.add(path)
+        const { startTime, responseEnd } = req.timing()
+        traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
+      }
+    },
+    { allowFailed: true },
+  )
   async function visit(kind, path) {
     traffic = []
     writeFileSync(file, '')
@@ -128,23 +50,12 @@ async function profile(page) {
       )
     const sample = await page.evaluate(() => window.sample)
     if (!sample) throw Error('destination unavailable')
-    // A previous document's networkidle state can survive a client transition.
-    const ready = Date.now()
-    lastActivity = ready
-    while (pending.size || Date.now() - lastActivity < 300) {
-      if (Date.now() - ready > 10000) throw Error('traffic did not settle')
-      await page.waitForTimeout(50)
-    }
+    const spans = await settledSpans()
     const browserSpans = traffic.map(([op, a, b]) => [
       op === path ? 'destination' : routes.includes(op) ? 'other' : op,
       a,
       b,
     ])
-    const spans = readFileSync(file, 'utf8')
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
     // Include the end of the stream even when the last panel is inside a closed dialog.
     const { started, ...timing } = sample
     for (const [op, , end] of browserSpans) {
