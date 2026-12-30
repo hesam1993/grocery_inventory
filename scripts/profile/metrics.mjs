@@ -141,7 +141,7 @@ export function prefetchMetrics(transfers, background) {
     ([name]) =>
       pageReads.has(name) ||
       mutations.has(name) ||
-      ['members', 'household_session_is_valid', 'action'].includes(name),
+      ['auth', 'members', 'household_session_is_valid', 'action'].includes(name),
   ).length
   if (backgroundQueries) throw Error('unexpected background data access')
   let shellBytes = 0,

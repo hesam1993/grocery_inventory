@@ -1,35 +1,29 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { app, file, setup, size, warm } from './fixture.mjs'
 import { navigationMetrics, routeName, routes, summarizeRows } from './metrics.mjs'
-import { install } from './observe-route.mjs'
+import { install, observeTraffic } from './observe-route.mjs'
 
 async function profile(page) {
   await setup(page)
   await page.addInitScript(install)
   const prefetched = new Set()
-  const pending = new Set()
-  let lastActivity = 0
   let traffic = []
-  page.on('request', (req) => {
-    if (['document', 'fetch', 'xhr'].includes(req.resourceType())) pending.add(req)
-  })
-  page.on('requestfailed', (req) => {
-    if (pending.delete(req)) lastActivity = Date.now()
-  })
-  page.on('requestfinished', async (req) => {
-    if (!pending.has(req)) return
-    const path = routeName(req.url())
-    const prefetch = !!req.headers()['next-router-prefetch']
-    const response = await req.response()
-    if (response?.ok()) {
-      if (prefetch && routes.includes(path)) prefetched.add(path)
-      const { startTime, responseEnd } = req.timing()
-      traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
-    }
-    pending.delete(req)
-    lastActivity = Date.now()
-  })
+  const settledSpans = observeTraffic(
+    page,
+    file,
+    async (req) => {
+      const path = routeName(req.url())
+      const prefetch = !!req.headers()['next-router-prefetch']
+      const response = await req.response()
+      if (response?.ok()) {
+        if (prefetch && routes.includes(path)) prefetched.add(path)
+        const { startTime, responseEnd } = req.timing()
+        traffic.push([prefetch ? 'prefetch' : path, startTime, startTime + responseEnd])
+      }
+    },
+    { allowFailed: true },
+  )
   async function visit(kind, path) {
     traffic = []
     writeFileSync(file, '')
@@ -56,23 +50,12 @@ async function profile(page) {
       )
     const sample = await page.evaluate(() => window.sample)
     if (!sample) throw Error('destination unavailable')
-    // A previous document's networkidle state can survive a client transition.
-    const ready = Date.now()
-    lastActivity = ready
-    while (pending.size || Date.now() - lastActivity < 300) {
-      if (Date.now() - ready > 10000) throw Error('traffic did not settle')
-      await page.waitForTimeout(50)
-    }
+    const spans = await settledSpans()
     const browserSpans = traffic.map(([op, a, b]) => [
       op === path ? 'destination' : routes.includes(op) ? 'other' : op,
       a,
       b,
     ])
-    const spans = readFileSync(file, 'utf8')
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
     // Include the end of the stream even when the last panel is inside a closed dialog.
     const { started, ...timing } = sample
     for (const [op, , end] of browserSpans) {

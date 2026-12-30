@@ -157,6 +157,7 @@ test('prefetch samples separate shell traffic from click bytes and reject backgr
     backgroundQueries: 0,
   })
   for (const op of [
+    'auth',
     'members',
     'household_session_is_valid',
     'products',

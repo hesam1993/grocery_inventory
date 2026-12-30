@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 // Runs before the document paints, and again from the capturing click listener.
 export function install() {
   const controls = {
@@ -69,4 +71,45 @@ export function install() {
     },
     true,
   )
+}
+
+// A previous document's networkidle state can survive a client transition.
+export function observeTraffic(page, file, record, { allowFailed = false } = {}) {
+  let invalid = false
+  const pending = new Set()
+  let lastActivity = 0
+  page.on('request', (req) => {
+    if (['document', 'fetch', 'xhr'].includes(req.resourceType())) pending.add(req)
+  })
+  page.on('requestfailed', (req) => {
+    if (!pending.delete(req)) return
+    if (!allowFailed) invalid = true
+    lastActivity = Date.now()
+  })
+  page.on('requestfinished', async (req) => {
+    if (!pending.has(req)) return
+    try {
+      await record(req)
+    } catch {
+      // Do not surface response bodies, headers or URLs in profiler errors.
+      invalid = true
+    } finally {
+      pending.delete(req)
+      lastActivity = Date.now()
+    }
+  })
+  return async function settledSpans() {
+    const ready = Date.now()
+    lastActivity = ready
+    while (pending.size || Date.now() - lastActivity < 300) {
+      if (Date.now() - ready > 10000) throw Error('traffic did not settle')
+      await page.waitForTimeout(25)
+    }
+    if (invalid) throw Error('unexpected response or private prefetch')
+    return readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+  }
 }
