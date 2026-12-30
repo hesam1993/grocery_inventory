@@ -8,6 +8,7 @@ import {
   type Member,
 } from '@/src/features/households/components/household-members'
 import { changeMembership } from '@/src/features/households/actions'
+import { PanelError } from '@/src/features/households/components/panel-error'
 import { PantryDialog } from '@/src/features/households/components/pantry-dialog'
 import styles from './dashboard.module.css'
 
@@ -52,7 +53,7 @@ export function HouseholdManagement({
     members?.some(
       (member) => member.membership_id === removal?.membership_id && member.role === 'member',
     )
-  const unavailable = <p role="alert">Unable to load household members. Refresh to try again.</p>
+  const unavailable = <PanelError label="household members" />
   const menu = useRef<HTMLDivElement>(null)
   const returning = useRef<Screen | number | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)

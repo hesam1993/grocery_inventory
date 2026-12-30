@@ -26,8 +26,24 @@ async function checked(call) {
   return data
 }
 
+export async function signIn(page, name) {
+  const { supabase: db, cookie } = await confirmedSession({ url, key, adminKey }, name)
+  await page.context().addCookies(
+    cookie()
+      .split('; ')
+      .map((pair) => {
+        const i = pair.indexOf('=')
+        return { name: pair.slice(0, i), value: pair.slice(i + 1), url: app }
+      }),
+  )
+  return db
+}
+
 async function setup(page) {
-  const { supabase: db, cookie } = await confirmedSession({ url, key, adminKey }, 'Profiler')
+  return seed(await signIn(page, 'Profiler'))
+}
+
+export async function seed(db) {
   await checked(db.rpc('create_household', { p_name: 'Benchmark' }))
   const { house_id } = await checked(db.from('members').select('house_id').single())
   const { id } = await checked(db.from('categories').select('id').eq('name', 'Pantry').single())
@@ -49,14 +65,6 @@ async function setup(page) {
     )
     if (!i) target = product
   }
-  await page.context().addCookies(
-    cookie()
-      .split('; ')
-      .map((pair) => {
-        const i = pair.indexOf('=')
-        return { name: pair.slice(0, i), value: pair.slice(i + 1), url: app }
-      }),
-  )
   return target
 }
 

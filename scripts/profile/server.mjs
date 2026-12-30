@@ -1,6 +1,6 @@
 // Loaded only by the disposable benchmark's next start process.
 import { subscribe } from 'node:diagnostics_channel'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { mutations, pageReads } from './metrics.mjs'
 
@@ -83,3 +83,23 @@ subscribe('undici:request:headers', ({ request, response }) => {
 subscribe('undici:request:trailers', ({ request }) => {
   calls.get(request)?.end()
 })
+
+// Fault injection is confined to the disposable loopback profiler.
+if (process.env.PROFILE_DASHBOARD === '1') {
+  const request = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (
+      url.origin === origin &&
+      existsSync(file + '.hold') &&
+      url.pathname.endsWith('/' + readFileSync(file + '.hold', 'utf8'))
+    ) {
+      // Release only after Chrome has interacted with the pending page.
+      const deadline = Date.now() + 10000
+      while (existsSync(file + '.hold') && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      return Response.json({ message: 'Unavailable' }, { status: 403 })
+    }
+    return request(input, init)
+  }
+}

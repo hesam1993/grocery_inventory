@@ -422,3 +422,23 @@ Median link counts were one destination request, one Proxy check, one page claim
 1. The roughly 300 ms visible fallback dominates locally. All four warm usable p95s miss 200 ms even with destination request p95 at or below 60.9 ms. The delay after a quick response warrants a controlled comparison of Suspense reveal timing and client rendering. These observations cannot establish the cause. Prioritize #68 and #69 for a continuous pantry background and usable navigation. Keep p95 feedback under 100 ms and first usable under 500 ms. For #72 compare repeat p95 against 200 ms and check access freshness.
 2. Dashboard has the largest page read window. For #70 measure whether deferring secondary panels brings its median render below 35 ms and changes visible timing. For #71 check hosted session and membership round trips before combining reads. Keep one access check per protected render. Repeat with 1001 Products before prioritizing #73.
 3. The linked Supabase project reported `eu-west-1` via the management CLI. No approved staging Household or authenticated function trace was available. Staging database identity, function region and network latency remain unverified. No hosted writes or infrastructure changes.
+
+### Dashboard panel timing (#70)
+
+The first usable Dashboard requires verified access, the Household name and Product count, the Shopping list count and preview, and working links to Inventory and Shopping list. Member details, reminders, invitations, recent activity and the latest Undo can arrive separately. A person without a Household still needs the create-or-join screen.
+
+Before changing the page, the #67 navigation profile on `4d9e517` with the same ten-Product fixture and Chrome version measured 329.0 ms to the first usable Dashboard link visit and 330.0 ms median / 331.7 ms p95 over 20 warm visits. Median destination completion was 39.6 ms, render 34.6 ms and full-page fallback 299.8 ms. Inventory and Shopping list reads ran together (3.1 and 3.5 ms median). The subsequent member, reminder, activity and latest action reads took 3.5, 3.8, 4.5 and 4.9 ms respectively. Invitations took another 2.3 ms and started only after the sidebar resolved. Member and reminder data each required one request. These overlapping durations cannot explain the entire visible wait.
+
+Run `PROFILE_DASHBOARD=1 bash scripts/check-release.sh --webpack` separately to hold each secondary response until Chrome checks the essential links and loading status. The disposable server then simulates a failed read. Retry refreshes the verified route, so the checks also cover preserving the open Members dialog and a draft Household name. Only the Dashboard test mode intercepts requests to the local Supabase origin.
+
+In a controlled comparison with the same 1.8 s delay followed by an error for each read, Chrome could act on both overview links after 2.36–2.40 s before streaming and 0.87–0.90 s after streaming (one direct visit per read, including Playwright actionability checks). This isolated recent activity, invitations, reminders, member details and latest action individually. The automated test uses an explicit release signal instead of depending on this time budget.
+
+The #67 navigation profiler now excludes panel messages from full-page fallback. Dashboard `complete` is the later of destination response completion and the first usable frame showing member controls, reminder summary, activity and latest action. This includes delivery of data for closed dialogs, without measuring opening them. The original #67 page waited for all reads together, so its usable frame is the closest available comparison for completion.
+
+| Dashboard link, ms | First usable | Warm usable median / p95 | Warm complete median / p95 | Warm render median | Warm destination median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| #67 | 328.4 | 327.0 / 330.7 | 327.0 / 330.7 (proxy) | 44.1 | 51.1 |
+| Before #70 | 329.0 | 330.0 / 331.7 | 330.0 / 331.7 (proxy) | 34.6 | 39.6 |
+| With streaming (`40cca7e`) | 330.6 | 330.6 / 332.2 | 330.6 / 332.2 | 34.8 | 40.2 |
+
+The unthrottled run used the same conditions as above. First link completion was 330.6 ms. Member and reminder reads still occurred once each. The 300 ms median fallback persisted. Streaming isolated slow panels but did not improve normal local link timing. Hosted latency remains unmeasured.

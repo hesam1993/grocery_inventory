@@ -1,9 +1,10 @@
 import { ChevronDown, House } from 'lucide-react'
 import Image from 'next/image'
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 
 import { PantryFeedback } from '@/src/features/products/pantry-feedback'
 import { ReminderSettings } from '../../reminders/reminder-settings'
+import { PanelError } from './panel-error'
 import { VerifiedBar } from './pantry-navigation'
 import { HouseholdDialog } from './household-dialog'
 import { RenameHouseholdForm } from './rename-household-form'
@@ -33,7 +34,13 @@ export function PantryPage({
     <>
       <PantryHeader section={section} shoppingCount={shoppingCount} />
       <main className="mx-auto space-y-4">{children}</main>
-      <LatestChange />
+      {section === 'dashboard' ? (
+        <Suspense fallback={<p role="status">Loading latest change…</p>}>
+          <LatestChange />
+        </Suspense>
+      ) : (
+        <LatestChange />
+      )}
     </>
   )
 }
@@ -42,11 +49,12 @@ async function LatestChange() {
   const access = await getHouseholdAccess()
   if (access.status !== 'verified' || !access.membership) return null
   const householdId = access.membership.house_id
-  const { data } = await access.supabase
+  const { data, error } = await access.supabase
     .rpc('latest_pantry_action', {
       p_household_id: householdId,
     })
     .maybeSingle()
+  if (error) return <PanelError label="latest change" />
   return <PantryFeedback householdId={householdId} action={data} />
 }
 
@@ -90,12 +98,16 @@ async function PantryHeader({
         ) : (
           <strong>{name}</strong>
         )}
-        <MemberList householdId={membership.house_id} />
-        <ReminderSettings
-          membershipId={membership.id}
-          isOwner={membership.role === 'owner'}
-          timeZoneControl={section === 'dashboard' ? 'anchor' : 'link'}
-        />
+        <Suspense fallback={<p role="status">Loading household members…</p>}>
+          <MemberList householdId={membership.house_id} />
+        </Suspense>
+        <Suspense fallback={<p role="status">Loading reminder settings…</p>}>
+          <ReminderSettings
+            membershipId={membership.id}
+            isOwner={membership.role === 'owner'}
+            timeZoneControl={section === 'dashboard' ? 'anchor' : 'link'}
+          />
+        </Suspense>
       </HouseholdDialog>
     </VerifiedBar>
   )
