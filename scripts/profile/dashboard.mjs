@@ -22,6 +22,13 @@ try {
     await page.goto(app, { waitUntil: 'commit' })
     await page.getByRole('heading', { name: 'Benchmark' }).waitFor()
     await page.getByRole('link', { name: 'Shopping list (' + size + ')', exact: true }).waitFor()
+    await page
+      .getByText(size + ' products · ' + size + ' need restocking', { exact: true })
+      .waitFor()
+    await page
+      .getByRole('region', { name: 'Needs restocking' })
+      .getByRole('link', { name: /Alpha/ })
+      .waitFor()
     for (const name of ['View inventory', 'View shopping list'])
       await page.getByRole('link', { name }).click({ trial: true })
     console.log(operation, 'usable ms', await page.evaluate(() => performance.now()))
@@ -50,7 +57,22 @@ try {
       await page.keyboard.press('Escape')
     }
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor()
+    await page.getByRole('region', { name: 'Recent activity' }).getByRole('list').waitFor()
+    await page.getByRole('button', { name: '1 member' }).waitFor()
+    await page.getByText('Email reminders', { exact: true }).waitFor()
     assert.equal(await page.getByRole('alert').filter({ hasText: 'Unable' }).count(), 0)
+  }
+
+  for (const [name, destination] of [
+    ['View inventory', 'Restock Alpha'],
+    ['View shopping list', 'Bought Alpha'],
+  ]) {
+    writeFileSync(hold, 'household_activity')
+    await page.goto(app, { waitUntil: 'commit' })
+    await page.getByRole('status').filter({ hasText: 'Loading recent activity' }).waitFor()
+    await page.getByRole('link', { name }).click()
+    await page.getByRole('button', { name: destination, exact: true }).waitFor()
+    rmSync(hold)
   }
 
   const member = await signIn(page, 'Member')

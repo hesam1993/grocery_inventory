@@ -439,6 +439,6 @@ The #67 navigation profiler now excludes panel messages from full-page fallback.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | #67 | 328.4 | 327.0 / 330.7 | 327.0 / 330.7 (proxy) | 44.1 | 51.1 |
 | Before #70 | 329.0 | 330.0 / 331.7 | 330.0 / 331.7 (proxy) | 34.6 | 39.6 |
-| With streaming | 330.6 | 330.6 / 332.2 | 330.6 / 332.2 | 34.8 | 40.2 |
+| With streaming (`40cca7e`) | 330.6 | 330.6 / 332.2 | 330.6 / 332.2 | 34.8 | 40.2 |
 
 The unthrottled run used the same conditions as above. First link completion was 330.6 ms. Member and reminder reads still occurred once each. The 300 ms median fallback persisted. Streaming isolated slow panels but did not improve normal local link timing. Hosted latency remains unmeasured.
