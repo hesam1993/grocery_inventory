@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  checkBudget,
+  interactionLimit,
+  checkInteraction,
+  checkInteractionReads,
   prefetchMetrics,
   routeName,
   navigationMetrics,
@@ -166,4 +170,76 @@ test('prefetch samples separate shell traffic from click bytes and reject backgr
   ]) {
     assert.throws(() => prefetchMetrics([], [[op, 1, 2]]), /background/)
   }
+})
+
+test('dialog feedback must precede or coincide with a finite usable frame', () => {
+  checkInteraction({ feedback: 12, ready: 32 }, false)
+  for (const ready of [10, NaN, Infinity, undefined]) {
+    assert.throws(() => checkInteraction({ feedback: 12, ready }, false), /timing/)
+  }
+})
+
+test('rejects duplicate access checks and network work on local controls per sample', () => {
+  const sample = {
+    feedback: 4,
+    ready: 19,
+    requests: 1,
+    navigationCalls: 1,
+    membersCalls: 1,
+    household_session_is_validCalls: 1,
+  }
+  checkInteraction(sample, true)
+  assert.throws(() => checkInteraction(sample, false), /requests/)
+  for (const key of [
+    'requests',
+    'navigationCalls',
+    'membersCalls',
+    'household_session_is_validCalls',
+  ]) {
+    for (const count of [0, 2])
+      assert.throws(() => checkInteraction({ ...sample, [key]: count }, true), /requests/)
+  }
+})
+
+test('warm p95 guard allows a slow first visit and one outlier in twenty repeats', () => {
+  const repeats = Array(18).fill(16)
+  checkBudget([900, ...repeats, 50, 90], 50)
+  assert.throws(() => checkBudget([1, ...repeats, 51, 90], 50), /p95/)
+})
+
+test('allows an additional shell GET only when observed as a prefetch', () => {
+  checkInteraction({ feedback: 4, ready: 8, prefetches: 1, navigationCalls: 1 }, false)
+})
+
+test('only routed steps receive extra time for browser latency', () => {
+  const profile = { size: 1001, latency: 100, flow: 'add', step: 'open' }
+  assert.equal(interactionLimit(profile), 350)
+  assert.equal(interactionLimit({ ...profile, step: 'type' }), 50)
+  assert.equal(interactionLimit({ ...profile, flow: 'settings' }), 100)
+  assert.equal(interactionLimit({ ...profile, size: 10 }), 200)
+})
+
+test('limits shell requests and checks paged reads including the Edit detail', () => {
+  const routed = {
+    feedback: 4,
+    ready: 8,
+    membersCalls: 1,
+    household_session_is_validCalls: 1,
+    requests: 1,
+    navigationCalls: 1,
+  }
+  const edit = { ...routed, navigationCalls: 2, productsCalls: 3, rows: 1002, prefetches: 1 }
+  checkInteractionReads(edit, 1001, 'edit', 'open')
+  for (const extra of [
+    { productsCalls: 4 },
+    { shopping_listCalls: 1 },
+    { prefetches: 2, navigationCalls: 3 },
+    { rows: 1001 },
+  ])
+    assert.throws(() => checkInteractionReads({ ...edit, ...extra }, 1001, 'edit', 'open'), /reads/)
+  checkInteractionReads({ ...routed, shopping_listCalls: 1, rows: 10 }, 10, 'bought', 'escape')
+  assert.throws(
+    () => checkInteractionReads({ feedback: 1, ready: 2, rows: 1002 }, 1001, 'edit', 'type'),
+    /reads/,
+  )
 })
