@@ -156,7 +156,7 @@ export function prefetchMetrics(transfers, background) {
   return { shellBytes, shellRequests, navigationBytes, backgroundQueries }
 }
 
-export function checkInteraction(sample, remote) {
+export function checkInteraction(sample, expectsNavigation) {
   const { feedback, ready } = sample
   if (!Number.isFinite(feedback) || !Number.isFinite(ready) || feedback < 0 || ready < feedback)
     throw Error('invalid interaction timing')
@@ -167,7 +167,8 @@ export function checkInteraction(sample, remote) {
     'membersCalls',
     'household_session_is_validCalls',
   ]) {
-    const expected = Number(remote) + (key === 'navigationCalls' ? (sample.prefetches ?? 0) : 0)
+    const expected =
+      Number(expectsNavigation) + (key === 'navigationCalls' ? (sample.prefetches ?? 0) : 0)
     if ((sample[key] ?? 0) !== expected) throw Error('unexpected interaction requests')
   }
 }
@@ -183,4 +184,18 @@ export function interactionLimit({ size, latency, flow, step }) {
     return ['grid', 'list'].includes(step) ? 250 : 100
   }
   return (size === 10 ? 100 : 250) + latency
+}
+
+export function checkInteractionReads(sample, size, flow, step) {
+  const routed = ['add', 'edit', 'bought'].includes(flow) && step !== 'type'
+  checkInteraction(sample, routed)
+  const pages = routed ? Math.floor(size / 1000) + 1 : 0
+  const detail = Number(flow === 'edit' && step === 'open')
+  if (
+    (sample.prefetches ?? 0) > Number(routed && step === 'open') ||
+    (sample.productsCalls ?? 0) !== (flow === 'bought' ? 0 : pages + detail) ||
+    (sample.shopping_listCalls ?? 0) !== (flow === 'bought' ? pages : 0) ||
+    sample.rows !== (routed ? size + detail : 0)
+  )
+    throw Error('unexpected interaction reads')
 }

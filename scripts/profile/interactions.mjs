@@ -4,16 +4,15 @@ import { app, file, setup, size, warm } from './fixture.mjs'
 import {
   interactionLimit,
   checkBudget,
-  checkInteraction,
+  checkInteractionReads,
   operationMetrics,
   summarizeRows,
 } from './metrics.mjs'
 
 // Installed before dispatch so even synchronous local updates are sampled.
-function observe({ step, selector }) {
+function observe({ step, selector, event }) {
   const target = document.querySelector(selector)
   const initial = target.value
-  const event = ['type', 'search', 'escape'].includes(step) ? 'keydown' : 'click'
   window.sample = new Promise((resolve) => {
     document.addEventListener(
       event,
@@ -60,6 +59,12 @@ function observe({ step, selector }) {
             default:
               ready = target.ariaPressed === 'true' && visible(target)
               if (step === 'filter') ready &&= !document.querySelector('[aria-label="Edit Alpha"]')
+              else {
+                const list = document.querySelector('[aria-label="Edit Alpha"]')?.closest('ul')
+                ready &&=
+                  visible(list) &&
+                  getComputedStyle(list).display === (step === 'grid' ? 'grid' : 'block')
+              }
           }
           const elapsed = performance.now() - start
           if (ready) return resolve({ feedback: feedback ?? elapsed, ready: elapsed })
@@ -80,7 +85,7 @@ async function rendering(cdp) {
     .reduce((total, m) => total + m.value * 1000, 0)
 }
 
-async function measure(page, cdp, step, selector, remote = false) {
+async function measure(page, cdp, step, selector) {
   const control = page.locator(selector)
   const key = step === 'escape' ? 'Escape' : ['search', 'type'].includes(step) ? '1' : null
   if (step === 'search') await control.focus()
@@ -89,7 +94,7 @@ async function measure(page, cdp, step, selector, remote = false) {
   const track = (req) => {
     if (['fetch', 'xhr'].includes(req.resourceType())) requests.push(req)
   }
-  await page.evaluate(observe, { step, selector })
+  await page.evaluate(observe, { step, selector, event: key ? 'keydown' : 'click' })
   writeFileSync(file, '')
   page.on('request', track)
   const before = await rendering(cdp)
@@ -114,12 +119,6 @@ async function measure(page, cdp, step, selector, remote = false) {
     .map((line) => JSON.parse(line))
   sample.rows = spans.reduce((sum, [, , , rows]) => sum + (rows ?? 0), 0)
   Object.assign(sample, operationMetrics(spans))
-  try {
-    checkInteraction(sample, remote)
-  } catch (error) {
-    console.error({ step, remote, sample })
-    throw error
-  }
   return sample
 }
 
@@ -145,16 +144,16 @@ async function run(page, cdp, width, latency) {
       waitUntil: 'networkidle',
     })
     const samples = {}
-    async function record(step, target, remote = false) {
-      const result = await measure(page, cdp, step, target, remote)
+    async function record(step, target) {
+      const result = await measure(page, cdp, step, target)
+      checkInteractionReads(result, size, flow, step)
       ;(samples[step] ??= []).push(result)
     }
     for (let i = 0; i <= warm; i++) {
       if (selector) {
-        const remote = flow !== 'settings'
-        await record('open', selector, remote)
+        await record('open', selector)
         await record('type', 'dialog[open] input:not([type=hidden])')
-        await record('escape', selector, remote)
+        await record('escape', selector)
       } else {
         const search = '[aria-label="Search products"]'
         await record('search', search)
@@ -200,7 +199,7 @@ try {
   }
 } catch (error) {
   console.error(
-    /^frame (open|type|search|filter|grid|list|escape)$|^unexpected interaction requests$|^interaction p95 exceeded budget$|^fixture$|^response$/.test(
+    /^frame (open|type|search|filter|grid|list|escape)$|^unexpected interaction (requests|reads)$|^interaction p95 exceeded budget$|^fixture$|^response$/.test(
       error.message,
     )
       ? error.message

@@ -4,6 +4,7 @@ import {
   checkBudget,
   interactionLimit,
   checkInteraction,
+  checkInteractionReads,
   prefetchMetrics,
   routeName,
   navigationMetrics,
@@ -216,4 +217,29 @@ test('only routed steps receive extra time for browser latency', () => {
   assert.equal(interactionLimit({ ...profile, step: 'type' }), 50)
   assert.equal(interactionLimit({ ...profile, flow: 'settings' }), 100)
   assert.equal(interactionLimit({ ...profile, size: 10 }), 200)
+})
+
+test('limits shell requests and checks paged reads including the Edit detail', () => {
+  const routed = {
+    feedback: 4,
+    ready: 8,
+    membersCalls: 1,
+    household_session_is_validCalls: 1,
+    requests: 1,
+    navigationCalls: 1,
+  }
+  const edit = { ...routed, navigationCalls: 2, productsCalls: 3, rows: 1002, prefetches: 1 }
+  checkInteractionReads(edit, 1001, 'edit', 'open')
+  for (const extra of [
+    { productsCalls: 4 },
+    { shopping_listCalls: 1 },
+    { prefetches: 2, navigationCalls: 3 },
+    { rows: 1001 },
+  ])
+    assert.throws(() => checkInteractionReads({ ...edit, ...extra }, 1001, 'edit', 'open'), /reads/)
+  checkInteractionReads({ ...routed, shopping_listCalls: 1, rows: 10 }, 10, 'bought', 'escape')
+  assert.throws(
+    () => checkInteractionReads({ feedback: 1, ready: 2, rows: 1002 }, 1001, 'edit', 'type'),
+    /reads/,
+  )
 })
