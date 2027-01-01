@@ -2333,3 +2333,148 @@ test(
     assert.deepEqual(offline, { publicOnly: true, entries: 3, databases: 0, local: 0 })
   },
 )
+
+test(
+  'switching to another authorized account rejects the original draft until explicit retry',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Draft rice', 'Pantry')
+    const state = async () => {
+      const product = await checked(
+        owner.supabase.from('products').select('quantity::text').eq('id', id).single(),
+      )
+      const history = await checked(
+        owner.supabase.from('stock_history').select('user_id').eq('product_id', id),
+      )
+      return { quantity: product.quantity, history }
+    }
+    await page.goto(app + '/inventory?edit=' + id, { waitUntil: 'networkidle' })
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('On hand').fill('3')
+    await signInBrowser(page, owner)
+    await dialog.getByRole('button', { name: 'Save product' }).click()
+    await dialog.getByText(/Sign in with the account/).waitFor()
+    assert.deepEqual(await state(), { quantity: '0', history: [] })
+    await signInBrowser(page, member)
+    await dialog.getByRole('button', { name: 'Retry save' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(await state(), { quantity: '3', history: [{ user_id: member.id }] })
+  },
+)
+
+test('verified setup, join, downgrade and removal enforce current access without the UI', async () => {
+  const owner = await confirmedSession({ url, key, adminKey }, 'Owner')
+  const guest = await confirmedSession({ url, key, adminKey }, 'Guest')
+  const db = guest.supabase
+  const get = (path) => fetch(app + path, { headers: { cookie: guest.cookie() } })
+  async function access(expected) {
+    const res = await get('/household-access')
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('cache-control'), /no-store/)
+    const body = await res.json()
+    assert.equal(body.status, 'verified')
+    assert.equal(body.hasMembership, expected)
+    return body.scope
+  }
+  const initial = await access(false)
+  const setup = await (await get('/')).text()
+  assert.ok(setup.includes('Create a household') && setup.includes('Join a household'))
+  const house = await household(owner)
+  const id = await add(owner, house, 'Private lentils', 'Pantry')
+  await joinHousehold(owner, guest)
+  assert.ok((await access(true)) !== initial)
+  assert.ok((await (await get('/inventory')).text()).includes('Private lentils'))
+  const membership = async (user) =>
+    (await checked(user.supabase.from('members').select('id').eq('user_id', user.id).single())).id
+  const guestMembershipId = await membership(guest)
+  const ownerMembershipId = await membership(owner)
+  await changeMembership(owner, guest, 'promote')
+  const zone = (tz) =>
+    checked(
+      db.rpc('set_reminder_time_zone', { p_membership_id: guestMembershipId, p_time_zone: tz }),
+    )
+  assert.equal(await zone('Europe/Rome'), 'saved')
+  const [invitation] = await checked(db.rpc('create_household_invitation'))
+  await changeMembership(guest, guest, 'step_down')
+  assert.equal(await zone('UTC'), 'not_allowed')
+  assert.equal(
+    await checked(
+      db.rpc('set_reminder_consent', { p_membership_id: ownerMembershipId, p_enabled: true }),
+    ),
+    'not_allowed',
+  )
+  assert.equal(
+    (await checked(db.rpc('reminder_settings', { p_membership_id: ownerMembershipId }))).length,
+    0,
+  )
+  assert.equal((await db.rpc('create_household_invitation')).error?.code, '42501')
+  const revoke = { p_invitation_id: invitation.id }
+  assert.equal(await checked(db.rpc('revoke_household_invitation', revoke)), false)
+  assert.equal(await checked(owner.supabase.rpc('revoke_household_invitation', revoke)), true)
+  assert.equal(
+    (await checked(db.from('households').update({ name: 'Denied' }).eq('id', house).select('id')))
+      .length,
+    0,
+  )
+  const [settings] = await checked(
+    owner.supabase.rpc('reminder_settings', { p_membership_id: ownerMembershipId }),
+  )
+  assert.equal(settings.time_zone, 'Europe/Rome')
+  assert.equal(settings.subscribed, false)
+  assert.equal(
+    (await checked(owner.supabase.from('households').select('name').eq('id', house).single())).name,
+    'Shopping tests',
+  )
+  await changeMembership(owner, guest, 'remove')
+  assert.equal(await access(false), initial)
+  for (const path of [
+    '/',
+    '/inventory',
+    '/inventory?add=1',
+    '/inventory?edit=' + id,
+    '/inventory?stock=' + id,
+    '/shopping-list?restock=' + id,
+    '/activity',
+  ]) {
+    const html = await (await get(path)).text()
+    assert.ok(
+      !html.includes('Private lentils') && !html.includes('Shopping tests'),
+      'removed membership disclosed private data',
+    )
+  }
+})
+
+test(
+  'stock steps, movement forms and archive reject a changed actor within the same Household',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Shared oats', 'Pantry')
+    const stock = '/inventory?stock=' + id
+    for (const [path, name] of [
+      ['/inventory', 'Restock Shared oats'],
+      [stock, 'Save stock movement'],
+      ['/shopping-list?restock=' + id, 'Confirm purchase'],
+      [stock, 'Archive product'],
+    ]) {
+      await signInBrowser(page, member)
+      await page.goto(app + path, { waitUntil: 'networkidle' })
+      if (name === 'Save stock movement') await page.getByLabel('Movement').selectOption('restock')
+      if (name === 'Save stock movement' || name === 'Confirm purchase')
+        await page.locator('#stock-amount').fill('2')
+      await signInBrowser(page, owner)
+      await page.getByRole('button', { name, exact: true }).click()
+      await page.getByText(/Sign in with the account/).waitFor()
+      const product = await checked(
+        owner.supabase.from('products').select('quantity::text,archived_at').eq('id', id).single(),
+      )
+      assert.deepEqual(product, { quantity: '0', archived_at: null })
+      assert.equal(
+        (await checked(owner.supabase.from('stock_history').select('id').eq('product_id', id)))
+          .length,
+        0,
+      )
+    }
+  },
+)

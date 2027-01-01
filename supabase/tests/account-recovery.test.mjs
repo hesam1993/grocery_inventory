@@ -52,6 +52,23 @@ test('the household Data API immediately denies both raw tokens after the passwo
   const second = await signIn(credentials)
   await checked(first.supabase.rpc('create_household', { p_name: 'Recovery tests' }))
 
+  const graph = (token) =>
+    fetch(new URL('/graphql/v1', url), {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        authorization: 'Bearer ' + token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ query: '{ householdsCollection { edges { node { id } } } }' }),
+    })
+  const before = await graph(first.session.access_token)
+  assert.equal(before.status, 200)
+  // The disposable stack exposes only the disabled GraphQL stub. It still
+  // passes through the same pre-request hook before reaching that function.
+  const graphBody = await before.json()
+  assert.ok(!graphBody.data)
+  assert.equal(graphBody.errors?.[0]?.message, 'pg_graphql extension is not enabled.')
   const oldTokens = [first.session.access_token, second.session.access_token]
   for (const token of oldTokens) {
     assert.equal((await checked(dataAccess(token).from('households').select('id'))).length, 1)
@@ -60,6 +77,9 @@ test('the household Data API immediately denies both raw tokens after the passwo
   const password = randomUUID()
   await checked(client(adminKey).auth.admin.updateUserById(credentials.user.id, { password }))
   for (const token of oldTokens) {
+    const denied = await graph(token)
+    assert.equal(denied.status, 403)
+    assert.equal((await denied.json()).code, '42501')
     const read = await dataAccess(token).from('households').select('id')
     assert.equal(read.error?.code, '42501')
     const write = await dataAccess(token).rpc('create_household', { p_name: 'Denied' })
@@ -243,6 +263,12 @@ test('a Supabase recovery OTP session cannot read or change household data', asy
       token_hash: generated.properties.hashed_token,
     }),
   )
+  const cookie = await appSessionCookie(session)
+  const access = await fetch(new URL('/household-access', app), { headers: { cookie } })
+  assert.equal(access.status, 401)
+  assert.deepEqual(await access.json(), { status: 'signed-out' })
+  const inventory = await fetch(new URL('/inventory?add=1', app), { headers: { cookie } })
+  assert.ok(!(await inventory.text()).includes('Restricted recovery session'))
   const recoveryData = dataAccess(session.access_token)
   assert.equal((await recoveryData.from('households').select('id')).error?.code, '42501')
   assert.equal(

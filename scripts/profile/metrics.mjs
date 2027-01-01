@@ -99,8 +99,27 @@ export const pageReads = new Set([
   'read',
 ])
 
+export const dataApiOperations = new Set([
+  'household_session_is_valid',
+  'members',
+  ...pageReads,
+  ...mutations,
+  'create_household',
+  'redeem_household_invitation',
+  'unsubscribe_reminder_digest',
+  'create_household_invitation',
+  'revoke_household_invitation',
+  'households',
+  'change_household_membership',
+  'set_reminder_time_zone',
+  'set_reminder_consent',
+  'change_product_archive',
+  'undo_pantry_action',
+  'dismiss_pantry_action',
+])
+
 export function operationMetrics(spans) {
-  const result = {}
+  const result = { dataApiCalls: spans.filter(([op]) => dataApiOperations.has(op)).length }
   for (const op of new Set(spans.map(([name]) => name))) {
     const times = intervals(spans, op)
     result[op] = wall(times)
@@ -198,4 +217,14 @@ export function checkInteractionReads(sample, size, flow, step) {
     sample.rows !== (routed ? size + detail : 0)
   )
     throw Error('unexpected interaction reads')
+}
+
+export function checkVerification(sample) {
+  if (
+    sample.accessCalls !== 1 ||
+    sample.claimsCalls !== 2 ||
+    sample.membersCalls !== 2 ||
+    sample.household_session_is_validCalls !== 2
+  )
+    throw Error('unexpected verification count')
 }

@@ -1,7 +1,13 @@
 import { writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { app, file, setup, size, warm } from './fixture.mjs'
-import { navigationMetrics, routeName, routes, summarizeRows } from './metrics.mjs'
+import {
+  checkVerification,
+  navigationMetrics,
+  routeName,
+  routes,
+  summarizeRows,
+} from './metrics.mjs'
 import { install, observeTraffic } from './observe-route.mjs'
 
 async function profile(page) {
@@ -88,7 +94,15 @@ async function profile(page) {
     ['focus', '/'],
     ['reconnect', '/'],
   ]) {
-    console.log(JSON.stringify({ kind, route, metrics: await visit(kind, route) }))
+    if (kind === 'focus' || kind === 'reconnect') {
+      const samples = []
+      for (let i = 0; i <= warm; i++) {
+        const sample = await visit(kind, route)
+        checkVerification(sample)
+        samples.push(sample)
+      }
+      console.log(JSON.stringify({ kind, route, size, warm, metrics: summarizeRows(samples) }))
+    } else console.log(JSON.stringify({ kind, route, metrics: await visit(kind, route) }))
   }
   for (const route of routes.slice(0, 3))
     console.log(JSON.stringify({ kind: 'direct', route, metrics: await visit('direct', route) }))
@@ -107,6 +121,7 @@ try {
       'traffic did not settle',
       'missing membership',
       'missing access check',
+      'unexpected verification count',
       'fixture',
     ].includes(error.message)
       ? error.message
