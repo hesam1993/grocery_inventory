@@ -470,3 +470,44 @@ Exposing links on Dashboard triggered ten GETs (10,542 bytes) with Inventory, Sh
 **Decision.** Keep default partial prefetch and the existing access checks. The first three destinations used slightly smaller click responses after shell delivery, but the up-front bytes also count. No warm median or p95 usability difference exceeded 0.5 ms. Like #67, both groups had roughly 300 ms of visible fallback even though median pending feedback took 13.7–14.3 ms. This comparison does not establish a cause for the delay. Extra speculative requests or caching private reads would need separate evidence of benefit. Results do not cover hosted latency or real mobile networks.
 
 The Chrome suite checks another member’s stock change after prefetch, navigation after a write and Undo, direct links, Enter, Back/Forward, sign-out, removal during navigation, focus and reconnect. It also checks the offline cache allowlist and empty local storage and IndexedDB in a fresh context. Physical device and staging checks remain tracked in #21.
+
+## Profile dialog and Inventory interactions (#83)
+
+Use the save profiler prerequisites above. Run one mode at a time. Each command builds the app, runs the SQL checks and replaces the normal browser suite with this benchmark.
+
+```sh
+node --test scripts/profile/metrics.test.mjs
+PROFILE_INTERACTIONS=1 bash scripts/check-release.sh --webpack
+PROFILE_INTERACTIONS=1 PROFILE_PRODUCTS=1001 bash scripts/check-release.sh --webpack
+```
+
+The app at `3700ea0` ran on an Apple M4 Pro, macOS 27.3.1, Node 26.13.0, Next 16.5.2 Webpack production build and headless Chrome 159.0.8154.113. Each size uses one synthetic Owner with all Products running low in Pantry. Chrome visits 1440 × 900 then 390 × 844, each on loopback then with Chrome DevTools network latency set to 100 ms and unlimited throughput. Next and Docker Supabase stay on loopback. A narrow desktop browser uses the same keyboard, mouse and CPU. Physical phones, virtual keyboards and hosted service latency remain unmeasured (#87, #89).
+
+Each flow starts on a settled document in the same browser context. First means the first interaction on that document, with shared caches and server process. Each subsequent 20-sample series excludes the first value. JSON arrays give first / warm median / nearest-rank warm p95. Use `PROFILE_WARM=2` only for smoke tests.
+
+- Timing starts at captured click or keydown. Feedback is the first animation frame with a visible dialog, ready is the first with an enabled, visible, focused input. Type measures a separate keydown to the first frame with the added digit in that field. Escape measures disappearance then focus back on the initiating control. No submission takes place.
+- Inventory search types 1 and waits for the matching seeded row and removal of the nonmatch. In stock filters out every row. Reset each control outside timing, then switch to Grid and back to List, observing the pressed button. These are frame opportunities. They exclude hardware presentation delay.
+- Rendering sums Chrome style recalculation and layout CPU deltas around dispatch through observation. This includes automation overhead and excludes paint and compositing. Server time is the union of tracked GET spans through response finish. These intervals can overlap. Bytes count encoded fetch/XHR response bodies including shell prefetches, excluding headers and static assets. Rows count Product and Shopping list records from Content-Range, including Edit’s extra detail row.
+- For each routed open or Escape, require one ordinary browser GET, one session validation and one membership lookup. For typing, settings and Inventory controls require zero of each. Count shell requests separately via the Next prefetch header. Check tracked server GETs against the combined count. Initial page loads, control resets and traffic starting after the observation window are outside the sample.
+- The [complete results](scripts/profile/interactions.csv) give all three statistics for every step and condition. Times are milliseconds. `navigation` is server time, `rendering` is browser work and `requests` excludes prefetches. Each dialog’s open and Escape values describe separate actions.
+
+### Time to the focused field
+
+| Products | Width | Latency ms | Settings | Add | Edit | Bought |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 1440 | 0 | 47.2/14.6/15.9 | 47.2/34.4/48.9 | 44.3/32.6/48.8 | 35.2/32.1/48.9 |
+| 10 | 1440 | 100 | 13.4/14.5/15.7 | 116.5/115.4/132.1 | 120/116.7/132.3 | 131.6/116/131.3 |
+| 10 | 390 | 0 | 13.8/14.8/15.7 | 33.4/32.3/49.6 | 47.2/32.6/49.1 | 34.4/32.3/48.3 |
+| 10 | 390 | 100 | 14.9/12.9/15.7 | 118.1/116/131.9 | 131.4/115.6/131.4 | 115.1/115.9/131.3 |
+| 1001 | 1440 | 0 | 92.7/50.2/50.6 | 173.3/151.7/158.5 | 163.7/152.7/162.1 | 129.9/132/141.3 |
+| 1001 | 1440 | 100 | 51.2/50.2/52.4 | 223.7/214.6/219.2 | 225.6/223.1/230.3 | 194.3/194.4/201 |
+| 1001 | 390 | 0 | 52.7/50.6/52.2 | 165.3/157.8/163.7 | 162/157.4/163.4 | 139.8/132.2/139.2 |
+| 1001 | 390 | 100 | 50.9/50.6/52.8 | 226.2/215.8/223.6 | 224.6/216/224 | 196.7/195/204.1 |
+
+### Priorities and budgets
+
+Ranked by the highest warm p95 across both widths, the large fixture with simulated latency puts Edit opening first (230.3 ms), then Add (223.6), Escape from Add and Edit (220.5 and 220.2), Bought (204.1) and Escape from Bought (192.2). Every routed open and dismissal reread the entire list. Edit read one additional Product. Pursue #84–86 with #90 and #92 before changing protected paths.
+
+On loopback the largest delays were switching to Grid and List (168.8 and 168.5 ms), ahead of Add and Edit (163.7 and 163.4). Style and layout alone reached 107.1 ms p95 on Grid without network work. Even local settings missed the provisional 50 ms feedback target at scale. Investigate browser work in #87 with #73. Across the large runs, search reached 40.5 ms, filtering 24.9 and dialog typing 13.5. Keep a 50 ms p95 goal for those controls and immediate dialog feedback. Target 100 ms for local view changes and 200 ms to usable routed fields pending hosted comparison in #89.
+
+The benchmark enforces looser regression ceilings for ready time on runs with at least 20 repeats. These allow headroom over the measured tails while the slower paths are investigated. Typing always gets 50 ms. With 10 Products allow 50 ms for other local controls and 100 ms for routed steps. With 1,001 allow 100 ms for settings, search and filter, and 250 ms for layout changes and routed steps. Add the configured browser latency only for routed steps. Recheck these limits on comparable hardware before using them in CI.
