@@ -983,3 +983,74 @@ test('revoked sessions and former members cannot create, edit or step stock', as
     assert.deepEqual(await history(owner.supabase, id), entries)
   }
 })
+
+test('foreign and unassigned accounts cannot read, archive, overwrite or undo a Product', async () => {
+  const owner = await person('Owner')
+  const houseId = await household(owner)
+  const args = await productArgs(owner, houseId, {
+    p_replenish: true,
+    p_minimum: '2',
+    p_target: '3',
+  })
+  const db = owner.supabase
+  const id = await checked(db.rpc('create_product_with_stock', args))
+  const product = await readProduct(db, id)
+  const entries = await history(db, id)
+  const action = await latest(owner, houseId)
+  const outsider = await person('Other Owner')
+  const otherHouse = await household(outsider)
+  assert.equal((await checked(db.from('shopping_list').select('id').eq('id', id))).length, 1)
+  for (const account of [outsider, await person('No membership')]) {
+    const client = account.supabase
+    assert.equal(
+      (await checked(client.from('products').update({ name: 'Denied' }).eq('id', id).select('id')))
+        .length,
+      0,
+    )
+    assert.equal(
+      (await client.from('products').update({ quantity: 10 }).eq('id', id)).error?.code,
+      '42501',
+    )
+    for (const table of ['products', 'shopping_list', 'stock_history']) {
+      const rows = await checked(
+        client
+          .from(table)
+          .select('id')
+          .eq(table === 'stock_history' ? 'product_id' : 'id', id),
+      )
+      assert.equal(rows.length, 0)
+    }
+    for (const rpc of ['household_activity', 'list_household_members', 'latest_pantry_action']) {
+      assert.equal((await checked(client.rpc(rpc, { p_household_id: houseId }))).length, 0)
+    }
+    assert.equal(await undo(account, houseId, action.token), 'unavailable')
+    for (const scope of [houseId, otherHouse]) {
+      assert.equal(
+        (await changeArchive(client, archiveRequest(scope, product, 'archive'))).error?.code,
+        '42501',
+      )
+      assert.equal(
+        (await record(client, movement(scope, id, 'restock', '1', { p_expected_unit: 'kg' }))).error
+          ?.code,
+        '42501',
+      )
+      const overwrite = await client.rpc('save_product', {
+        p_household_id: scope,
+        p_product_id: id,
+        p_name: 'Changed',
+        p_unit: 'kg',
+        p_expected_unit: 'kg',
+        p_category_id: args.p_category_id,
+        p_replenish: false,
+      })
+      assert.equal(overwrite.error?.code, '42501')
+    }
+    assert.deepEqual(await readProduct(db, id), product)
+    assert.deepEqual(await history(db, id), entries)
+    assert.equal(
+      (await checked(db.from('products').select('name').eq('id', id).single())).name,
+      'Rice',
+    )
+    assert.ok((await latest(owner, houseId))?.token === action.token)
+  }
+})

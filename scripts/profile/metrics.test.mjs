@@ -4,6 +4,7 @@ import {
   checkBudget,
   interactionLimit,
   checkInteraction,
+  checkVerification,
   checkInteractionReads,
   prefetchMetrics,
   routeName,
@@ -242,4 +243,47 @@ test('limits shell requests and checks paged reads including the Edit detail', (
     () => checkInteractionReads({ feedback: 1, ready: 2, rows: 1002 }, 1001, 'edit', 'type'),
     /reads/,
   )
+})
+
+test('counts one pre-request check per Data API call, including the session RPC but excluding Auth and Next spans', () => {
+  const spans = [
+    ['proxy', 0, 4],
+    ['auth', 1, 3],
+    ['claims', 4, 5],
+    ['render', 4, 28],
+    ['household_session_is_valid', 5, 10],
+    ['members', 10, 14],
+    ['products', 14, 20],
+    ['record_stock_movement', 21, 27],
+  ]
+  assert.equal(navigationMetrics(spans).dataApiCalls, 4)
+})
+
+test('focus and reconnect verify both the endpoint and fresh render on every sample', () => {
+  const sample = {
+    accessCalls: 1,
+    claimsCalls: 2,
+    membersCalls: 2,
+    household_session_is_validCalls: 2,
+  }
+  checkVerification(sample)
+  for (const key of Object.keys(sample)) {
+    assert.throws(() => checkVerification({ ...sample, [key]: sample[key] - 1 }), /verification/)
+    assert.throws(() => checkVerification({ ...sample, [key]: sample[key] + 1 }), /verification/)
+  }
+})
+
+test('counts Household actions separately from their protected refresh', () => {
+  const sample = navigationMetrics([
+    ['action', 0, 45],
+    ['household_session_is_valid', 1, 5],
+    ['create_household_invitation', 6, 10],
+    ['render', 10, 45],
+    ['household_session_is_valid', 11, 15],
+    ['members', 16, 20],
+    ['household_invitations', 21, 30],
+  ])
+  assert.equal(sample.dataApiCalls, 5)
+  assert.equal(sample.create_household_invitationCalls, 1)
+  assert.equal(sample.household_session_is_validCalls, 2)
 })

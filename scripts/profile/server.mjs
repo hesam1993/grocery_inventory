@@ -2,7 +2,7 @@
 import { subscribe } from 'node:diagnostics_channel'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mutations, pageReads } from './metrics.mjs'
+import { dataApiOperations } from './metrics.mjs'
 
 const { trace } = createRequire(import.meta.url)('next/dist/compiled/@opentelemetry/api')
 const file = process.env.PROFILE_FILE
@@ -59,12 +59,11 @@ const tracer = {
 trace.setGlobalTracerProvider({ getTracer: () => tracer })
 
 const calls = new WeakMap()
-const operations = new Set(['household_session_is_valid', ...mutations, 'members', ...pageReads])
 subscribe('undici:request:create', ({ request }) => {
   if (request.origin !== origin) return
   const path = request.path.split('?')[0]
   const rpc = path.split('/').at(-1)
-  const name = operations.has(rpc) ? rpc : path.startsWith('/auth/') ? 'auth' : 'read'
+  const name = dataApiOperations.has(rpc) ? rpc : path.startsWith('/auth/') ? 'auth' : 'read'
   const call = { name }
   call.end = begin(name, call)
   calls.set(request, call)
@@ -85,10 +84,19 @@ subscribe('undici:request:trailers', ({ request }) => {
 })
 
 // Fault injection is confined to the disposable loopback profiler.
-if (process.env.PROFILE_DASHBOARD === '1') {
+if (process.env.PROFILE_DASHBOARD === '1' || process.env.PROFILE_AUTHORIZATION === '1') {
   const request = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
+    if (
+      url.origin === origin &&
+      existsSync(file + '.unavailable') &&
+      url.pathname.endsWith('/' + readFileSync(file + '.unavailable', 'utf8'))
+    )
+      return Response.json(
+        { message: 'Unavailable' },
+        { status: 503, headers: { 'Retry-After': '0' } },
+      )
     if (
       url.origin === origin &&
       existsSync(file + '.hold') &&

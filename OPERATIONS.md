@@ -390,7 +390,7 @@ PROFILE_NAVIGATION=1 bash scripts/check-release.sh --webpack
 
 The same `PROFILE_WARM` and `PROFILE_PRODUCTS` options as the save profiler apply. Use one profiling mode at a time. This run uses the production build and opts into verbose Next spans and local claims timing. It replaces the integration phase of the release script. Run the normal release check separately.
 
-- Start with a direct Dashboard visit, then click the visible header links to Inventory, Shopping list, Activity and My Pantry. Repeat that circuit in one tab. Link arrays show first click, warm median and nearest-rank warm p95 in milliseconds or counts. Dashboard's first click is a return. Back, Forward, synthetic window focus, browser offline → online and the other direct entries are individual observations outside the link distribution.
+- Start with a direct Dashboard visit, then click the visible header links to Inventory, Shopping list, Activity and My Pantry. Repeat that circuit in one tab. Link arrays show first click, warm median and nearest-rank warm p95 in milliseconds or counts. Dashboard's first click is a return. Back, Forward and other direct entries are individual observations. Since #90, synthetic focus and browser offline → online each have their own first and warm series.
 - The clock starts at captured click, document time origin, history command, focus or online event. Sample animation frames for the first visible pending destination link, loading message or access check. Only message frames count toward fallback duration. If no feedback frame appears, feedback equals usable time. Require the destination path, visible header link and enabled Household button, plus the restocking section, enabled Restock or Bought for the seeded Product, or an Activity entry link. This approximates a paint opportunity and control availability. It cannot prove hydration or physical display time. Update the detectors when loading UI changes.
 - Count successful document, fetch and XHR requests through settling (all tracked requests finished and 300 ms quiet after readiness). Separate router prefetch requests from ordinary destination traffic. `priorPrefetch` indicates an earlier completed prefetch for that exact destination in this document, ignoring only the internal _rsc parameter. `noFetch` counts link samples with such a prefetch and no further ordinary destination request. This is a proxy for full reuse. Partial shell hits and internal cache decisions are opaque. Direct navigation resets this tracking.
 - Server timings cover all route work during that sample, including background prefetch. Compare call counts before interpreting timings. `navigation` covers HTTP serving, `proxyClaims` runs inside Proxy, and `claims` measures page-side getClaims. `render` merges Next BaseServer.renderToResponseWithComponents spans including awaited work. Session validation and membership are separate Supabase requests shared by request-scoped access consumers. `reads` merges remaining page read intervals. `readOverlap` is the summed read time saved by concurrency. Timings for nested operations cannot be added. No pure React CPU or database-only time is inferred.
@@ -511,3 +511,97 @@ Ranked by the highest warm p95 across both widths, the large fixture with simula
 On loopback the largest delays were switching to Grid and List (168.8 and 168.5 ms), ahead of Add and Edit (163.7 and 163.4). Style and layout alone reached 107.1 ms p95 on Grid without network work. Even local settings missed the provisional 50 ms feedback target at scale. Investigate browser work in #87 with #73. Across the large runs, search reached 40.5 ms, filtering 24.9 and dialog typing 13.5. Keep a 50 ms p95 goal for those controls and immediate dialog feedback. Target 100 ms for local view changes and 200 ms to usable routed fields pending hosted comparison in #89.
 
 The benchmark enforces looser regression ceilings for ready time on runs with at least 20 repeats. These allow headroom over the measured tails while the slower paths are investigated. Typing always gets 50 ms. With 10 Products allow 50 ms for other local controls and 100 ms for routed steps. With 1,001 allow 100 ms for settings, search and filter, and 250 ms for layout changes and routed steps. Add the configured browser latency only for routed steps. Recheck these limits on comparable hardware before using them in CI.
+
+## Household authorization baseline (#90)
+
+Use this matrix before changing #71 reads, #60 writes or #91 refreshes. The baseline uses application revision `98d962d`. No production access decision changed.
+
+### Request boundaries
+
+1. [Proxy](src/lib/supabase/proxy.ts) calls Auth `getClaims` on matched requests, including shell requests, and propagates refreshed cookies. It makes no Household decision. [Session checks](src/features/auth/session.ts) separately verify the subject. A claims call can use local verification or contact Auth. Count Auth HTTP separately.
+2. [Household access](src/features/households/access.ts) uses React cache within a render. `checkSession` adds a standalone `household_session_is_valid` RPC. The subsequent members lookup filters by the verified subject and embeds the Household. Header, verified wrapper, latest change and page consumers share this result. A new endpoint request, action or refresh can check again. No approval carries over to another request.
+3. The [Data API hook](supabase/migrations/20261218160000_account_recovery.sql) runs before authenticated PostgREST operations, including the validation RPC itself. [Current session rules](supabase/migrations/20261228100000_google_session.sql) match subject and session ID to a live, unexpired Auth session and confirmed account. Password, approved signup sessions and verified matching Google identities qualify. Recovery alone does not. RLS applies to invoker reads. Definer functions must check their own scope. The session RPC, activity and pantry action functions also call the session predicate internally.
+4. [Grant checks](supabase/tests/authorization.sql) verify the hook configuration, public table RLS, invoker Shopping list, stock write restrictions and executable non-extension public RPC inventory by role. The disposable GraphQL endpoint has a disabled extension stub. Its revoked-session request still goes through the hook. Do not extrapolate to enabled GraphQL, direct SQL, Auth, Storage, Realtime or Edge Functions. The app uses user-context PostgREST for Household data. Privileged account operations, reminder jobs and unauthenticated bearer links have separate boundaries below.
+
+### Access matrix
+
+Test names below refer to [shopping-list](supabase/tests/shopping-list.test.mjs), [stock](supabase/tests/stock.test.mjs), [account-recovery](supabase/tests/account-recovery.test.mjs) and [reminders](supabase/tests/reminders.test.mjs). Each authenticated Data API row also requires the hook above.
+
+| Path | Identity, actor and scope checks | Evidence and expected outcome |
+| --- | --- | --- |
+| Dashboard, Inventory, Shopping list, Activity, direct dialog links | Verified wrapper and page use Household access. `requireMembership` redirects signed-out callers to login and unassigned accounts to setup. Product queries filter by current Household and ID, active or archived state. Shopping list inherits Product policies. Stock history follows Product membership. Activity checks session and membership, roster joins the caller’s membership. Profiles are self-only. Categories are shared. | Shopping-list direct edit, verified setup and removal, stock foreign and unassigned accounts and Activity removal. No foreign Product, history, roster or private page markers. |
+| Foreground, reconnect and explicit Retry | [HouseholdView](src/features/households/components/household-view.tsx) hides content and calls [household-access](src/app/household-access/route.ts). Private no-store response gives 401 signed out, 503 unavailable or 200 verified with subject and membership scope, including a valid account with no membership. Changed scope returns home. Same scope refreshes the protected page. | Two pantry sessions, expired cookies, sign-out, slow navigation and the authorization probe below. An outage must hide the header and main content. Retry requires fresh verification. |
+| Add, Edit, stock, Bought, single and queued steps | [Product actions](src/features/products/actions.ts) compare the opening actor to verified claims. No separate session RPC before these writes. Create, edit and movement RPCs use the current database actor and lock membership before accepting a request receipt. Product ID must belong to the supplied Household. Unit, version where applicable and request ID protect edits, corrections and retry. Both roles may write. | Stock revoked/former members, concurrent changes and duplicate requests. Switching to another authorized account rejects the draft, leaves count and history unchanged, then retry as the original Member attributes one movement. |
+| Direct Product metadata and archive/restore | Member-scoped RLS and column grants also expose metadata writes. Legacy `save_product` checks membership and Product scope but lacks the editor’s version and receipt contract. Archive and restore require explicit session validation and matching actor in the action, membership, Product, version, unit and receipt checks in SQL. | Stock foreign and unassigned, archive, stale versions and restoration. Direct quantity updates denied. Compare the original Product, history and action after denials. Treat direct metadata paths separately in #60. |
+| Latest change, Undo, dismiss | Explicit session check on resolution. Latest, Undo and dismiss bind the action to the caller’s membership and session. Undo locks the Product and checks token and saved state. | Stock Undo and shopping-list lost response tests cover removal, stale state, retry and dismissal. A foreign token cannot undo another account’s work. |
+| Create, join, invitations | [Household](src/features/households/actions.ts) and [invitation actions](src/features/households/invitation-actions.ts) check session. Creation binds a confirmed account as Owner. Redemption locks a live one-use invitation and enforces one membership. Anonymous availability returns a boolean only. Creation and revocation of invitations and listing active invitations require current ownership. | Verified setup, join, downgrade and removal, dashboard pending invitations. After step-down, creation and revocation fail and the remaining Owner can revoke. |
+| Rename and membership changes | Explicit session validation. Household update policy checks ownership. Membership RPC locks and checks caller and target, role and last Owner. Promote/remove are Owner actions. Leave and step-down target self. These actions use the current caller and target IDs, without the Product form’s separate opening-actor comparison. | Household dialog downgrade, dashboard stale removal and direct denied rename preserve the Household name. |
+| Reminder settings and delivery | Household access and matching membership ID, with Owner role for time zone. Database repeats current actor and role checks. Consent belongs to the caller and requires a verified address to enable. Anonymous unsubscribe uses a consent ID on confirmation. Delivery uses separate service-only claim, authorization and finish RPCs. | Direct downgrade and foreign consent checks preserve zone and subscription. Reminders covers unsubscribe, changed recipients, removed membership and retry. |
+| Account lifecycle | Auth confirmation and password reset use restricted server operations for approval and one-use reset. Proxy renewal does not replace active-session checks. | Account-recovery raw tokens after password change and recovery OTP denial, [Google SQL](supabase/tests/google-session.sql) expiry, identity and revocation, app renewal below. Live provider and hosted configuration remain staging checks. |
+
+### Reproduce the checks
+
+Use the disposable release prerequisites from the save profiler above. Run sequentially. The save command enables navigation instrumentation in the same process so claims and Next render spans are visible. Each profiler replaces the integration phase. Run the normal release check separately.
+
+```sh
+npm run lint
+npm run typecheck
+CHECK_CHROME=1 bash scripts/check-release.sh --webpack
+PROFILE_AUTHORIZATION=1 bash scripts/check-release.sh --webpack
+PROFILE_NAVIGATION=1 PROFILE_WARM=5 bash scripts/check-release.sh --webpack
+PROFILE_INTERACTIONS=1 PROFILE_WARM=5 bash scripts/check-release.sh --webpack
+PROFILE_SAVES=1 PROFILE_NAVIGATION=1 PROFILE_WARM=5 bash scripts/check-release.sh --webpack
+PROFILE_ACTIONS=1 PROFILE_WARM=5 bash scripts/check-release.sh --webpack
+```
+
+The authorization probe shortens JWT lifetime to 120 seconds only in the temporary config. It injects a 503 with zero retry delay at each of the session and membership calls in turn, checks the endpoint, direct Inventory response and hidden UI on focus, then releases the fault and clicks Retry. With about 85 seconds left, Proxy returned new cookies. The next request retained the verified scope without another cookie write. The SQL probe uses a synthetic authenticated session in a rolled-back transaction. One direct call to the pre-request function took 0.938 ms and 1,000 repeats averaged 0.025 ms each. This isolates function execution, excludes HTTP and policy work and does not measure individual production queries.
+
+### Call counts and timing
+
+Local Apple M4 Pro, macOS 27.3.1, Node 26.13.0 (outside recommended 22/24), Next 16.5.2 Webpack and headless Chrome 159.0.8154.113. Loopback with ten low-stock Products and an Owner. Saves grow the fixture to 16. Actions use a fresh Household and page each round. Browser width was 1366 except dialogs at 1440. Each pair is first / median of five repeats, with equal values printed once. Direct visits and Back/Forward are single observations. Only the initial direct Dashboard starts a cold browser circuit. Other first samples can share server and browser caches. Five repeats establish counts and approximate costs. Use at least 20 for performance budgets.
+
+**Counts** give Proxy claims · server claims · standalone session RPC · membership query · total Data API calls. The last count includes the preceding two database operations and indicates expected hook invocations for these successful authenticated requests. It is derived from completed HTTP spans, not a database counter. Shell traffic contributes Proxy calls. **Times** are milliseconds of merged intervals within each column. Render includes nested work and can include background shells, so do not sum columns. End measures usability for navigation, field or focus readiness for dialogs, confirmation for saves, and server POST completion for the final seven actions. The action profiler waits for the UI outcome and 300 ms of network quiet before collecting spans. Keep only aggregate numbers and operation names.
+
+| Interaction | Counts | Proxy | Claims | Session | Membership | Render | End |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| direct / | 11 · 1 · 1 · 1 · 9 | 35.7 | 8.9 | 8.9 | 6.3 | 150.4 | 376.3 |
+| link /inventory | 1 · 1 · 1 · 1 · 6 | 0.6/1.5 | 1.3/0.9 | 4.8/7.2 | 4.1 | 40.7/31.7 | 68/331.3 |
+| link /shopping-list | 1 · 1 · 1 · 1 · 6 | 1.9/0.7 | 0.8/0.7 | 5.6/6.3 | 5.5/3.7 | 34.1/30 | 330/331.4 |
+| link /activity | 1 · 1 · 1 · 1 · 7 | 0.6/1 | 0.7/0.8 | 4.4/5.5 | 3.7/4.5 | 30.7/32.3 | 331.3/331.1 |
+| link / | 1 · 1 · 1 · 1 · 9 | 1.8/1 | 1.8/0.9 | 5.6/8 | 3.3 | 46.6/36.9 | 329.7/331.3 |
+| back /activity | 0 · 0 · 0 · 0 · 0 | 0 | 0 | 0 | 0 | 1.5 | 10.8 |
+| forward / | 0 · 0 · 0 · 0 · 0 | 0 | 0 | 0 | 0 | 1.7 | 6.8 |
+| focus / | 6 · 2 · 2 · 2 · 11 | 7.3/6.4 | 1.3/1.7 | 10.7/11.3 | 6.1/6.2 | 52.7/55.7 | 56.3/60.4 |
+| reconnect / | 6 · 2 · 2 · 2 · 11 | 4.9/5.3 | 1/1.4 | 8/9.5 | 8.7/6.4 | 47.7/48.1 | 57/55.1 |
+| direct /inventory | 7 · 1 · 1 · 1 · 6 | 6.7 | 2.4 | 5.2 | 6.9 | 47.4 | 345 |
+| direct /shopping-list | 7 · 1 · 1 · 1 · 6 | 7.9 | 2.2 | 6.1 | 4.3 | 44.7 | 344.1 |
+| direct /activity | 10 · 1 · 1 · 1 · 7 | 11.5 | 2.3 | 5.9 | 3.8 | 40.1 | 328.4 |
+| settings open | 0 · 0 · 0 · 0 · 0 | 0 | 0 | 0 | 0 | 0 | 47/15.1 |
+| settings escape | 0 · 0 · 0 · 0 · 0 | 0 | 0 | 0 | 0 | 0 | 11/14.2 |
+| add open | 2/1 · 1 · 1 · 1 · 7 | 2.4/0.6 | 1.9/0.6 | 5.5/3.8 | 3.8/2.4 | 37.6/26.9 | 46.5/32.3 |
+| add escape | 1 · 1 · 1 · 1 · 6 | 0.5/0.6 | 0.6 | 5.5/3.4 | 2.7 | 25.8/24.8 | 30.5/30.8 |
+| edit open | 2/1 · 1 · 1 · 1 · 8 | 2.8/0.5 | 0.8/0.6 | 5.5/6.7 | 3.6/3.4 | 43.3/27.7 | 47.2/32 |
+| edit escape | 1 · 1 · 1 · 1 · 6 | 0.6/0.5 | 1.6/0.6 | 3.1/3.5 | 2.5 | 28.1/25 | 31.2/30.3 |
+| bought open | 2/1 · 1 · 1 · 1 · 6 | 1.1/0.5 | 0.6 | 6.4/6 | 4.1/3.5 | 31.1/27.3 | 35/32.1 |
+| bought escape | 1 · 1 · 1 · 1 · 6 | 0.5 | 0.5/0.6 | 3.4/4 | 2.4/3.3 | 26.9/26 | 30.9 |
+| add | 2 · 2 · 1 · 1 · 7 | 1.4/1.2 | 9.7/3 | 5.6/4 | 4.7/2.9 | 119.3/51.2 | 113.8/63.8 |
+| rename | 2 · 2 · 1 · 1 · 7 | 1.1/1 | 1.7/1.3 | 4.2/3.7 | 5.7/3 | 47.2/43.5 | 51.2/48.6 |
+| stock | 2 · 2 · 1 · 1 · 7 | 1 | 1.1/1.3 | 3.7/3.6 | 3.3/2.9 | 41.9/40.8 | 52.9/49.9 |
+| single | 1 · 2 · 1 · 1 · 7 | 0.5 | 1.4 | 3/3.1 | 2.7 | 26.5/24.6 | 29.9/32.1 |
+| burst | 3 · 6 · 3 · 3 · 21 | 2/3.2 | 5.2/5.9 | 13.2/11.1 | 9.4/9.5 | 56.5/53.4 | 65.7/48.3 |
+| bought | 2 · 2 · 1 · 1 · 7 | 1.1/1 | 1.1/1.4 | 3.9/4 | 2.6/3 | 39.5/43.4 | 47.6 |
+| shopping-single | 1 · 2 · 1 · 1 · 7 | 0.5 | 1.5 | 3.5/3.6 | 2.8 | 27.9/27.3 | 30.5/32.1 |
+| shopping-burst | 3 · 6 · 3 · 3 · 21 | 2.5/2.8 | 7.3/5.9 | 13.9/13.1 | 12.2/11.8 | 60.2/58 | 64.2/48.7 |
+| set_reminder_time_zone | 12 · 2 · 2 · 2 · 12 | 21.5/13.6 | 6.9/2.6 | 7.3/9.1 | 5.5/6.1 | 144.7/85.2 | 109/62.1 |
+| set_reminder_consent | 12 · 2 · 2 · 2 · 12 | 20.8/14.8 | 3.8/1.8 | 11.1/8.4 | 7.1/6 | 123.3/94.6 | 56.1/39.8 |
+| households | 12 · 2 · 2 · 1 · 11 | 16.8/15.4 | 2.4/1.5 | 9.7/7.5 | 3.2/2.3 | 108.3/89.3 | 45.8/36.4 |
+| create_household_invitation | 12 · 2 · 2 · 1 · 11 | 20.6/11.9 | 3.8/3.5 | 10.9/9.5 | 2.9/2.4 | 74.6/64 | 49.5/44.3 |
+| revoke_household_invitation | 12 · 2 · 2 · 1 · 11 | 15.4/13.6 | 2.5/2 | 10.2/8.1 | 3.1/2.5 | 71.1/61 | 46.7/38.9 |
+| undo_pantry_action | 9 · 2 · 2 · 1 · 8 | 11.4 | 4.2/3.4 | 11/9.2 | 2.8/2.5 | 93.3/82.8 | 48/41.3 |
+| change_product_archive | 9 · 2 · 2 · 1 · 9 | 11/10.3 | 3.8/1.5 | 11.6/11.1 | 3 | 99.8/88.5 | 66/56.9 |
+
+Typing, search, filtering and layout changes made no access calls. The first routed open included one shell prefetch. Back and Forward reused the current document in this circuit. Those zero-call observations do not establish fresh authorization. Keep #21 coverage for offline, reconnect and history transitions.
+
+- **#71 reads.** Compare links on the same fixture and inspect `claimsCalls`, `household_session_is_validCalls`, `membersCalls`, `dataApiCalls` and usable time. One protected render already shares one session and membership pair. Focus and reconnect each verified twice across separate requests. The access endpoint adds two calls to the nine-call Dashboard render. Preserve unavailable, signed-out and unassigned outcomes when investigating #91.
+- **#60 writes.** All Product submissions and steps had zero `preflightSessionCalls`. The session and membership calls in those rows belong to refresh. Each accepted tap wrote once. Compare the mutation, refresh and confirmed intervals independently. Archive, Undo, invitations and Household rename explicitly verify before the action and again on render. Reminder changes also check membership at both boundaries.
+- **Remaining coverage.** The matrix combines direct grants, negative cases and representative browser flows. Setup, join, membership changes, restore, dismissal and unsubscribe have functional coverage without dedicated timing distributions. Retest each open dialog and queued action under #92. Use #93 for rollout gates and #89 for hosted comparisons. No authorization optimization follows from these local timings alone.

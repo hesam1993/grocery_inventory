@@ -19,6 +19,11 @@ sed -e '/"before_user_created": {/,/}/s/"enabled": false/"enabled": true/' \
     -e 's/"email_sent": 2,/"email_sent": 100,/' \
     -e 's/"sign_in_sign_ups": 30,/"sign_in_sign_ups": 200,/' \
     supabase/config.jsonc > "$workdir/supabase/config.jsonc"
+if [[ ${PROFILE_AUTHORIZATION:-} == 1 ]]; then
+  sed 's/"jwt_expiry": 3600,/"jwt_expiry": 120,/' "$workdir/supabase/config.jsonc" > "$workdir/short.jsonc"
+  mv "$workdir/short.jsonc" "$workdir/supabase/config.jsonc"
+  export PROFILE_NAVIGATION=1
+fi
 grep -q "\"project_id\": \"$project\"" "$workdir/supabase/config.jsonc"
 
 cli="$PWD/node_modules/.bin/supabase"
@@ -45,7 +50,7 @@ export TEST_PILOT_ID="$project"
 docker exec -i "supabase_db_$project" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "insert into private.pilot_signup_emails values ('confirm-$project@example.com'), ('unconfirmed-$project@example.com')"
 export GOOGLE_AUTH_ORIGIN=''
-if [[ ${PROFILE_PREFETCH:-} == 1 || ${PROFILE_INTERACTIONS:-} == 1 ]]; then export PROFILE_NAVIGATION=1; fi
+if [[ ${PROFILE_PREFETCH:-} == 1 || ${PROFILE_INTERACTIONS:-} == 1 || ${PROFILE_ACTIONS:-} == 1 ]]; then export PROFILE_NAVIGATION=1; fi
 npm run build -- "$@"
 if [[ ${PROFILE_DASHBOARD:-} == 1 || ${PROFILE_SAVES:-} == 1 || ${PROFILE_NAVIGATION:-} == 1 ]]; then
   export PROFILE_FILE="$workdir/timings"
@@ -67,7 +72,14 @@ wait_for_login() {
   return 1
 }
 wait_for_login
-if [[ ${PROFILE_INTERACTIONS:-} == 1 ]]; then
+if [[ ${PROFILE_AUTHORIZATION:-} == 1 ]]; then
+  docker exec -i "supabase_db_$project" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < scripts/profile/enforcement.sql
+  node scripts/profile/authorization.mjs
+  exit
+elif [[ ${PROFILE_ACTIONS:-} == 1 ]]; then
+  node scripts/profile/actions.mjs
+  exit
+elif [[ ${PROFILE_INTERACTIONS:-} == 1 ]]; then
   node scripts/profile/interactions.mjs
   exit
 elif [[ ${PROFILE_DASHBOARD:-} == 1 ]]; then
