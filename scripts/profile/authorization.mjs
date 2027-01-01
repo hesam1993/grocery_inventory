@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
+import { createServerClient } from '@supabase/ssr'
 import { chromium } from 'playwright-core'
 import { app, file, signIn, seed } from './fixture.mjs'
 
@@ -57,6 +58,23 @@ try {
   assert.equal(refreshed.status(), 200)
   assert.ok((await refreshed.json()).scope === scope)
   assert.ok(refreshed.headers()['set-cookie'])
+  // Inspect the browser's replacement session in memory. This reader cannot
+  // refresh the cookie itself and never emits session material.
+  const reader = createServerClient(process.env.SUPABASE_TEST_URL, process.env.SUPABASE_TEST_KEY, {
+    cookies: {
+      getAll: () => page.context().cookies(app),
+      setAll: () => {
+        throw Error()
+      },
+    },
+    global: {
+      fetch: async () => {
+        throw Error()
+      },
+    },
+  })
+  const renewed = await reader.auth.getSession()
+  assert.ok(renewed.data.session?.expires_at * 1000 > expiry)
   const again = await page.request.get(endpoint)
   assert.equal(again.status(), 200)
   assert.ok((await again.json()).scope === scope)

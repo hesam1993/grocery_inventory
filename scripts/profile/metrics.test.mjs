@@ -287,3 +287,13 @@ test('counts Household actions separately from their protected refresh', () => {
   assert.equal(sample.create_household_invitationCalls, 1)
   assert.equal(sample.household_session_is_validCalls, 2)
 })
+
+test('counts setup, redemption and anonymous unsubscribe separately from active sessions', () => {
+  const calls = navigationMetrics([
+    ['create_household', 0, 3],
+    ['redeem_household_invitation', 3, 6],
+    ['unsubscribe_reminder_digest', 6, 7],
+  ])
+  assert.equal(calls.dataApiCalls, 3)
+  assert.equal(calls.household_session_is_validCalls, undefined)
+})

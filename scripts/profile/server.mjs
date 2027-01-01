@@ -31,6 +31,14 @@ if (process.env.PROFILE_NAVIGATION === '1') {
 }
 
 subscribe('http.server.request.start', ({ request, response }) => {
+  if (
+    process.env.PROFILE_ACTIONS === '1' &&
+    request.method === 'POST' &&
+    (request.url.startsWith('/invitations/') || request.url === '/reminders/unsubscribe/confirm')
+  ) {
+    response.once('finish', begin('action'))
+    return
+  }
   if (!/^\/(inventory|shopping-list|activity|household-access)?(\?|$)/.test(request.url)) return
   response.once('finish', begin(request.method === 'POST' ? 'action' : 'navigation'))
 })
@@ -88,20 +96,16 @@ if (process.env.PROFILE_DASHBOARD === '1' || process.env.PROFILE_AUTHORIZATION =
   const request = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    if (
+    const matches = (marker) =>
       url.origin === origin &&
-      existsSync(file + '.unavailable') &&
-      url.pathname.endsWith('/' + readFileSync(file + '.unavailable', 'utf8'))
-    )
+      existsSync(file + marker) &&
+      url.pathname.endsWith('/' + readFileSync(file + marker, 'utf8'))
+    if (matches('.unavailable'))
       return Response.json(
         { message: 'Unavailable' },
         { status: 503, headers: { 'Retry-After': '0' } },
       )
-    if (
-      url.origin === origin &&
-      existsSync(file + '.hold') &&
-      url.pathname.endsWith('/' + readFileSync(file + '.hold', 'utf8'))
-    ) {
+    if (matches('.hold')) {
       // Release only after Chrome has interacted with the pending page.
       const deadline = Date.now() + 10000
       while (existsSync(file + '.hold') && Date.now() < deadline)

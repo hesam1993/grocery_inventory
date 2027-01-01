@@ -2387,20 +2387,27 @@ test('verified setup, join, downgrade and removal enforce current access without
   assert.ok((await (await get('/inventory')).text()).includes('Private lentils'))
   const membership = async (user) =>
     (await checked(user.supabase.from('members').select('id').eq('user_id', user.id).single())).id
-  const mine = await membership(guest),
-    theirs = await membership(owner)
+  const guestMembershipId = await membership(guest)
+  const ownerMembershipId = await membership(owner)
   await changeMembership(owner, guest, 'promote')
   const zone = (tz) =>
-    checked(db.rpc('set_reminder_time_zone', { p_membership_id: mine, p_time_zone: tz }))
+    checked(
+      db.rpc('set_reminder_time_zone', { p_membership_id: guestMembershipId, p_time_zone: tz }),
+    )
   assert.equal(await zone('Europe/Rome'), 'saved')
   const [invitation] = await checked(db.rpc('create_household_invitation'))
   await changeMembership(guest, guest, 'step_down')
   assert.equal(await zone('UTC'), 'not_allowed')
   assert.equal(
-    await checked(db.rpc('set_reminder_consent', { p_membership_id: theirs, p_enabled: true })),
+    await checked(
+      db.rpc('set_reminder_consent', { p_membership_id: ownerMembershipId, p_enabled: true }),
+    ),
     'not_allowed',
   )
-  assert.equal((await checked(db.rpc('reminder_settings', { p_membership_id: theirs }))).length, 0)
+  assert.equal(
+    (await checked(db.rpc('reminder_settings', { p_membership_id: ownerMembershipId }))).length,
+    0,
+  )
   assert.equal((await db.rpc('create_household_invitation')).error?.code, '42501')
   const revoke = { p_invitation_id: invitation.id }
   assert.equal(await checked(db.rpc('revoke_household_invitation', revoke)), false)
@@ -2411,7 +2418,7 @@ test('verified setup, join, downgrade and removal enforce current access without
     0,
   )
   const [settings] = await checked(
-    owner.supabase.rpc('reminder_settings', { p_membership_id: theirs }),
+    owner.supabase.rpc('reminder_settings', { p_membership_id: ownerMembershipId }),
   )
   assert.equal(settings.time_zone, 'Europe/Rome')
   assert.equal(settings.subscribed, false)
@@ -2437,3 +2444,37 @@ test('verified setup, join, downgrade and removal enforce current access without
     )
   }
 })
+
+test(
+  'stock steps, movement forms and archive reject a changed actor within the same Household',
+  chromeOnly,
+  async (t) => {
+    const { page, owner, member, houseId } = await pantryBrowser(t)
+    const id = await add(owner, houseId, 'Shared oats', 'Pantry')
+    const stock = '/inventory?stock=' + id
+    for (const [path, name] of [
+      ['/inventory', 'Restock Shared oats'],
+      [stock, 'Save stock movement'],
+      ['/shopping-list?restock=' + id, 'Confirm purchase'],
+      [stock, 'Archive product'],
+    ]) {
+      await signInBrowser(page, member)
+      await page.goto(app + path, { waitUntil: 'networkidle' })
+      if (name === 'Save stock movement') await page.getByLabel('Movement').selectOption('restock')
+      if (name === 'Save stock movement' || name === 'Confirm purchase')
+        await page.locator('#stock-amount').fill('2')
+      await signInBrowser(page, owner)
+      await page.getByRole('button', { name, exact: true }).click()
+      await page.getByText(/Sign in with the account/).waitFor()
+      const product = await checked(
+        owner.supabase.from('products').select('quantity::text,archived_at').eq('id', id).single(),
+      )
+      assert.deepEqual(product, { quantity: '0', archived_at: null })
+      assert.equal(
+        (await checked(owner.supabase.from('stock_history').select('id').eq('product_id', id)))
+          .length,
+        0,
+      )
+    }
+  },
+)

@@ -1024,7 +1024,24 @@ test('foreign and unassigned accounts cannot read, archive, overwrite or undo a 
       assert.equal((await checked(client.rpc(rpc, { p_household_id: houseId }))).length, 0)
     }
     assert.equal(await undo(account, houseId, action.token), 'unavailable')
+    await checked(
+      client.rpc('dismiss_pantry_action', { p_household_id: houseId, p_token: action.token }),
+    )
+    assert.ok((await latest(owner, houseId))?.token === action.token)
     for (const scope of [houseId, otherHouse]) {
+      const edit = await client.rpc('edit_product_with_stock', {
+        p_household_id: scope,
+        p_product_id: id,
+        p_category_id: args.p_category_id,
+        p_name: 'Other',
+        p_unit: 'kg',
+        p_expected_unit: 'kg',
+        p_expected_version: product.stock_version,
+        p_quantity: '4',
+        p_replenish: false,
+        p_request_id: randomUUID(),
+      })
+      assert.equal(edit.error?.code, '42501')
       assert.equal(
         (await changeArchive(client, archiveRequest(scope, product, 'archive'))).error?.code,
         '42501',
